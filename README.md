@@ -7,7 +7,7 @@ Offline, local-first archive of your saved Reddit posts and comments (plus your 
 ## Requirements & Setup
 
 - **Python 3** (a virtual environment is present at `.venvs/`)
-- **Playwright + Firefox** (required only for `--check-saved`, `--browse`, `--unsave` without `--dry-run`, and `refresh_formatting.py`):
+- **Playwright + Firefox** (required only for `--check-saved`, `--browse`, and `--unsave` without `--dry-run`):
   ```bash
   .venvs/bin/python -m pip install playwright
   .venvs/bin/python -m playwright install firefox
@@ -33,7 +33,6 @@ By default, files are written under `~/Desktop/Reddit Archive` (override with `-
 | `media/` | Downloaded post and gallery/carousel images embedded in `threads/`. |
 | `firefox-profile/` | Persistent Firefox profile (cookies/login persist across runs). |
 | `.archive.lock` | Exclusive lock file preventing concurrent writes to the same archive. |
-| `.refresh-formatting-state.json` | Progress tracker for `refresh_formatting.py`. |
 
 ---
 
@@ -113,28 +112,6 @@ When multiple flags are passed to `reddit_archive.py`, stages execute in this or
 
 ---
 
-## Companion Script (`refresh_formatting.py`)
-
-One-time script to re-open older threads in Firefox and upgrade plain-text comments (such as expanded/lazy-loaded branches captured before Rich HTML-to-Markdown extraction was added) without losing previously captured text. Progress is saved in `<out>/.refresh-formatting-state.json` so interrupted runs resume cleanly.
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--out <dir>` | `~/Desktop/Reddit Archive` | Archive root directory. |
-| `--profile <dir>` | `<out>/firefox-profile` | Firefox profile directory. |
-| `--delay <sec>` | `30` (min `10`) | Seconds between threads. |
-| `--expand-delay <sec>` | `2` (min `1`) | Seconds between expansion clicks. |
-| `--max-expansions <n>` | `40` (max `200`) | Expansion clicks per thread. |
-| `--limit <n>` | `None` (min `1`) | Refresh at most `n` threads this run. |
-| `--pid <PID ...>` | `None` | Refresh only these specific thread IDs. |
-| `--since <ISO>` | `2026-12-03T16:47:00-08:00` | Skip threads captured at or after this ISO-8601 timestamp (`none` to disable). |
-| `--all` | `False` | Ignore `.refresh-formatting-state.json` and `--since` cutoff. |
-| `--reset` | `False` | Delete `.refresh-formatting-state.json` before starting. |
-| `--dry-run` / `--status` | `False` | Show remaining threads to refresh without opening Firefox. |
-
-All `refresh_formatting.py` flags can be combined freely.
-
----
-
 ## Example Workflows
 
 **1. Initial import from a Reddit export ZIP (offline):**
@@ -173,12 +150,6 @@ All `refresh_formatting.py` flags can be combined freely.
 .venvs/bin/python reddit_archive.py --delete 1n33ac6 t3_abc123
 ```
 
-**8. Check and run the formatting refresh script in batches:**
-```bash
-.venvs/bin/python refresh_formatting.py --dry-run
-.venvs/bin/python refresh_formatting.py --limit 50
-```
-
 ---
 
 ## Operational Notes & Safety
@@ -187,4 +158,4 @@ All `refresh_formatting.py` flags can be combined freely.
 - **Concurrency:** `.archive.lock` prevents two processes from modifying the same archive simultaneously.
 - **Unsave guardrails:** `--unsave` only removes items from Reddit `/saved/` after verifying a complete local archive with downloaded media and non-removed content (or recovered via `--undelete`). Always check with `--unsave --dry-run` first.
 - **Browser login & challenges:** If Reddit prompts for login or a human verification check during `--check-saved`, `--browse`, or `--unsave`, complete it directly in the visible Firefox window; the script waits and continues once resolved.
-- **File permissions & timestamps:** Both scripts set `umask(0o077)` (owner-only permissions) and record dates in UTC.
+- **File permissions & timestamps:** Sets `umask(0o077)` (owner-only permissions) and records dates in UTC.

@@ -4,10 +4,9 @@ __pycache__/
 .venvs/
 lib/
 
-# Browser session, locks, and run state
+# Browser session and lock
 firefox-profile/
 .archive.lock
-.refresh-formatting-state.json
 
 # Personal Reddit exports and generated archive data
 export_*/
