@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Offline archive of one person's saved Reddit posts and comments.
 
-The Reddit data export stays on this machine. Pass its path. Nothing is uploaded.
+By default, the archive discovers saved posts and comments by scraping your
+Reddit /user/<username>/saved/ page (default: brenex) in a visible Firefox
+window, then archives each thread locally with media and comments. A Reddit
+data export (CSV files from Request Your Data) stays supported as an alternative
+method—especially for large saved lists exceeding Reddit's ~1,000-item web feed
+limit, or to include your own posts.csv and comments.csv offline.
 
-  python3 reddit_archive.py ~/Downloads/reddit-export.zip
-  python3 reddit_archive.py --browse ~/Downloads/reddit-export.zip
-  python3 reddit_archive.py --check-saved
+  python3 reddit_archive.py --scrape-saved
+  python3 reddit_archive.py --scrape-saved --browse
+  python3 reddit_archive.py --scrape-saved --browse --unsave
+  python3 reddit_archive.py --browse
   python3 reddit_archive.py --check-saved --browse
-  python3 reddit_archive.py --check-saved --browse --unsave
   python3 reddit_archive.py --unsave
   python3 reddit_archive.py --unsave --dry-run
   python3 reddit_archive.py --serve
@@ -15,15 +20,23 @@ The Reddit data export stays on this machine. Pass its path. Nothing is uploaded
   python3 reddit_archive.py --fetch-media
   python3 reddit_archive.py --undelete
   python3 reddit_archive.py --rebuild
+  python3 reddit_archive.py ~/Downloads/reddit-export.zip
 
-The ZIP, or a folder that already holds saved_posts.csv and saved_comments.csv,
-is the checklist. posts.csv and comments.csv in the same place supply your own
-writing when Reddit included it. IP columns are ignored.
+--scrape-saved opens your Reddit /user/<username>/saved/ page (default: brenex)
+in a persistent Firefox window, waits if you need to log in or pass a check,
+scrolls/pages through your saved list, and records saved posts and comments in
+inventory.json. Combine with --browse to archive everything in one Firefox
+session. Running --browse on a brand-new archive without an export ZIP also
+runs this /saved/ scrape automatically first.
 
---check-saved opens your Reddit /user/<username>/saved/ tab (default: brenex)
-in the same persistent Firefox window, waits if you need to log in or pass a
-check, scans for newly saved posts and comments, and adds them to inventory.json.
-Combine with --browse to archive any new saves in the same browser session.
+--check-saved runs an incremental check on /user/<username>/saved/, stopping once
+it reaches already-known items unless --full-saved-scan is also passed.
+
+An optional export path (a Reddit export ZIP, or a folder holding
+saved_posts.csv and saved_comments.csv) can be passed instead as an alternative
+checklist source or for large saved lists (>1,000 items). posts.csv and
+comments.csv in the same place supply your own writing when included. IP
+columns are ignored.
 
 --browse opens each saved thread in a visible Firefox window, one at a time,
 with a persistent profile so you log in once. You watch that window and click
@@ -60,6 +73,8 @@ import json
 import mimetypes
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -67,6 +82,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
 from contextlib import contextmanager
@@ -123,6 +139,15 @@ IMAGE_MIME_TO_EXT = {
 }
 MAX_IMAGE_BYTES = 50 * 1024 * 1024
 IMAGE_TIMEOUT_SECONDS = 30
+VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".m4v"}
+VIDEO_MIME_TO_EXT = {
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
+    "video/quicktime": ".mov",
+    "video/x-m4v": ".m4v",
+}
+MAX_VIDEO_BYTES = 500 * 1024 * 1024
+VIDEO_TIMEOUT_SECONDS = 60
 ARCTIC_SHIFT_POSTS_URL = "https://arctic-shift.photon-reddit.com/api/posts/ids"
 PULLPUSH_POSTS_URL = "https://api.pullpush.io/reddit/search/submission/"
 ARCTIC_SHIFT_BATCH_SIZE = 30
@@ -148,7 +173,7 @@ PLACEHOLDER_PERMALINK_SLUGS = {
 
 ID = re.compile(r"[0-9a-z]+\Z", re.I)
 THREAD = re.compile(
-    r"(?:/r/([a-z0-9_-]+))?/comments/([a-z0-9]+)(?:/([^/]*))?(?:/([a-z0-9]+))?/?$",
+    r"(?:/(?:r|user|u)/([a-z0-9_-]+))?/comments/([a-z0-9]+)(?:/([^/]*))?(?:/([a-z0-9]+))?/?$",
     re.I,
 )
 SHORT = re.compile(r"/([0-9a-z]+)/?$", re.I)
@@ -193,12 +218,16 @@ POLL_SECONDS = 5
 INDEX_RENDER_INTERVAL = 10
 DEFAULT_SAVED_USER = "brenex"
 SAVED_KNOWN_STREAK = 10
-MAX_SAVED_PAGES = 50
-MAX_UNSAVE_PAGES = 200
+MAX_SAVED_PAGES = 250
+MAX_SAVED_STALLS = 4
+MAX_SAVED_PENDING_STALLS = 6
+MAX_UNSAVE_PAGES = 250
 SAVED_WAIT_SELECTOR = "shreddit-post, shreddit-feed, shreddit-profile-comment, div.thing, #noresults, form"
 EMPTY_SAVED_PHRASES = (
     "haven't saved anything",
     "hasn't saved anything",
+    "haven't saved any",
+    "hasn't saved any",
     "nothing saved",
     "no saved posts",
     "there doesn't seem to be anything here",
@@ -219,7 +248,8 @@ nav.subs{display:flex;flex-wrap:wrap;gap:.35rem .7rem;margin:1rem 0;padding:.6re
 .action-status code{display:inline-block;margin:.35rem .4rem .2rem 0;padding:.2rem .45rem;background:#fff;border:1px solid #cbd5e1;border-radius:4px;font-size:.85rem;user-select:all}
 .gallery{display:flex;flex-direction:column;gap:1.1rem;margin:1rem 0}
 figure.media{margin:1rem 0} .gallery figure.media{margin:0}
-figure.media img{max-width:100%;height:auto;display:block;border-radius:4px}
+figure.media img,figure.media video{max-width:100%;height:auto;display:block;border-radius:4px}
+figure.media video{max-height:80vh;background:#000}
 figure.media figcaption{font-size:.88rem;color:#526170;margin-top:.35rem}
 article{border-left:2px solid #b8cad3;padding:.3rem .7rem;margin-top:.6rem}
 article:target,.saved{background:#fff5ce} .body{overflow-wrap:anywhere}
@@ -1318,6 +1348,8 @@ SAVED_STATE_JS = r"""
   const appLoggedIn = app ? app.getAttribute("user-logged-in") : null;
   const oldUserLink = document.querySelector("#header-bottom-right .user a, .header .user a");
   const oldUsername = oldUserLink ? textOf(oldUserLink) : "";
+  const rsUserEl = document.querySelector("rs-current-user[display-name]");
+  const rsUsername = rsUserEl ? (rsUserEl.getAttribute("display-name") || "").trim() : "";
   const hasUserDrawer = !!document.querySelector(
     "#expand-user-drawer-button, #user-drawer-avatar-logged-in, faceplate-partial[src*='user-drawer']"
   );
@@ -1329,10 +1361,10 @@ SAVED_STATE_JS = r"""
     loggedIn = true;
   } else if (oldUsername && !/log in|sign in/i.test(oldUsername)) {
     loggedIn = true;
-  } else if (hasUserDrawer && !hasLoginButton) {
+  } else if ((rsUsername || hasUserDrawer) && !hasLoginButton) {
     loggedIn = true;
   }
-  let currentUser = oldUsername || "";
+  let currentUser = oldUsername || rsUsername || "";
   if (!currentUser) {
     const profileLink = document.querySelector(
       '#user-drawer-content a[href*="/user/"], a[data-testid="user-drawer-profile-link"], shreddit-header a[href^="/user/"]'
@@ -1347,7 +1379,7 @@ SAVED_STATE_JS = r"""
   );
   const hasFeed = !!document.querySelector("shreddit-feed, #siteTable");
   const hasItems = !!document.querySelector(
-    "shreddit-post, shreddit-profile-comment, shreddit-comment, div.thing.link, div.thing.comment"
+    "shreddit-post, shreddit-profile-comment, shreddit-comment, [data-testid='profile-comment'], div.thing.link, div.thing.comment"
   );
   const hasNoResults = !!document.querySelector("#noresults");
   const excerpt = document.body ? (document.body.innerText || "").slice(0, 1500) : "";
@@ -1385,13 +1417,20 @@ EXTRACT_SAVED_JS = r"""
       return "";
     }
   }
+  function normSub(prefix, name) {
+    if (!name) return "";
+    if (prefix && (prefix.toLowerCase() === "user" || prefix.toLowerCase() === "u")) {
+      return name.toLowerCase().startsWith("u_") ? name : "u_" + name;
+    }
+    return name;
+  }
   function parseCommentPath(href) {
     if (!href) return null;
     try {
       const u = new URL(href, location.origin);
-      const m = /^(?:\/r\/([a-z0-9_-]+))?\/comments\/([a-z0-9]+)\/([^/]*)\/([a-z0-9]+)\/?$/i.exec(u.pathname);
+      const m = /^(?:\/(r|user|u)\/([a-z0-9_-]+))?\/comments\/([a-z0-9]+)\/([^/]*)\/([a-z0-9]+)\/?$/i.exec(u.pathname);
       if (!m) return null;
-      return {sub: m[1] || "", pid: m[2].toLowerCase(), slug: m[3] || "", cid: m[4].toLowerCase(), url: u.origin + u.pathname};
+      return {sub: normSub(m[1], m[2]), pid: m[3].toLowerCase(), slug: m[4] || "", cid: m[5].toLowerCase(), url: u.origin + u.pathname};
     } catch (e) {
       return null;
     }
@@ -1400,9 +1439,9 @@ EXTRACT_SAVED_JS = r"""
     if (!href) return null;
     try {
       const u = new URL(href, location.origin);
-      const m = /^(?:\/r\/([a-z0-9_-]+))?\/comments\/([a-z0-9]+)(?:\/([^/]*))?\/?$/i.exec(u.pathname);
+      const m = /^(?:\/(r|user|u)\/([a-z0-9_-]+))?\/comments\/([a-z0-9]+)(?:\/([^/]*))?\/?$/i.exec(u.pathname);
       if (!m) return null;
-      return {sub: m[1] || "", pid: m[2].toLowerCase(), slug: m[3] || "", url: u.origin + u.pathname};
+      return {sub: normSub(m[1], m[2]), pid: m[3].toLowerCase(), slug: m[4] || "", url: u.origin + u.pathname};
     } catch (e) {
       return null;
     }
@@ -1427,7 +1466,34 @@ EXTRACT_SAVED_JS = r"""
   function isAdNode(el) {
     if (!el || el.nodeType !== 1) return false;
     if (el.tagName === "SHREDDIT-AD-POST") return true;
+    if (el.getAttribute && el.getAttribute("data-testid") === "ad-post") return true;
     return el.classList && el.classList.contains("promotedlink");
+  }
+  function isChromeNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    return (
+      el.tagName === "HEADER" ||
+      el.tagName === "NAV" ||
+      el.tagName === "ASIDE" ||
+      el.tagName === "FOOTER" ||
+      el.tagName === "SHREDDIT-HEADER" ||
+      el.tagName === "LEFT-NAV-CONTAINER" ||
+      el.tagName === "REDDIT-SIDEBAR-LARGE"
+    );
+  }
+  function inCommentBody(el, stopAt) {
+    let cur = el;
+    while (cur && cur !== stopAt) {
+      if (cur.nodeType === 1) {
+        const slot = cur.getAttribute ? cur.getAttribute("slot") : "";
+        const id = cur.id || "";
+        if (slot === "comment" || /-post-rtjson-content$/i.test(id) || (cur.classList && cur.classList.contains("md"))) {
+          return true;
+        }
+      }
+      cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+    }
+    return false;
   }
   function firstThingId(el, prefix) {
     for (const attr of ["thingid", "comment-id", "data-fullname", "id"]) {
@@ -1437,18 +1503,25 @@ EXTRACT_SAVED_JS = r"""
     return "";
   }
   const items = [];
-  const feed = document.querySelector("shreddit-feed, #siteTable") || document.querySelector("main") || document;
+  const primaryRoot = document.querySelector("shreddit-feed, #siteTable") || document.querySelector("main") || document;
   const visited = new Set();
 
   function walk(node) {
     if (!node || visited.has(node)) return;
     visited.add(node);
     if (node.nodeType === 1) {
-      if (isAdNode(node)) return;
+      if (isAdNode(node) || isChromeNode(node)) return;
       const tag = node.tagName;
       const cls = node.classList;
       const postIdAttr = firstThingId(node, "t3");
-      const isPost = tag === "SHREDDIT-POST" || (tag === "DIV" && cls && cls.contains("thing") && cls.contains("link")) || (!!postIdAttr && tag !== "SHREDDIT-COMMENT" && tag !== "SHREDDIT-PROFILE-COMMENT");
+      const hasNestedComment =
+        tag !== "SHREDDIT-POST" &&
+        !(tag === "DIV" && cls && cls.contains("thing") && cls.contains("link")) &&
+        !!findDeep(node, (el) => el.tagName === "SHREDDIT-PROFILE-COMMENT" || el.tagName === "SHREDDIT-COMMENT");
+      const isPost =
+        tag === "SHREDDIT-POST" ||
+        (tag === "DIV" && cls && cls.contains("thing") && cls.contains("link")) ||
+        (!!postIdAttr && tag !== "SHREDDIT-COMMENT" && tag !== "SHREDDIT-PROFILE-COMMENT" && !hasNestedComment);
       if (isPost) {
         let permalink = node.getAttribute("permalink") || node.getAttribute("data-permalink") || "";
         if (!permalink) {
@@ -1459,30 +1532,57 @@ EXTRACT_SAVED_JS = r"""
           if (linkEl) permalink = linkEl.getAttribute("href") || "";
         }
         const sub = node.getAttribute("subreddit-name") || node.getAttribute("data-subreddit") || (node.getAttribute("subreddit-prefixed-name") || "").replace(/^r\//i, "");
-        const titleEl = node.querySelector("a.title");
+        if (!permalink && /^t3_[a-z0-9]+$/i.test(postIdAttr)) {
+          const rawPid = postIdAttr.slice(3).toLowerCase();
+          permalink = (sub ? "/r/" + sub : "") + "/comments/" + rawPid + "/";
+        }
+        const titleEl = findDeep(
+          node,
+          (el) =>
+            (el.tagName === "A" && (el.getAttribute("slot") === "title" || (el.classList && el.classList.contains("title")))) ||
+            /^post-title-/i.test(el.id || "")
+        );
         const title = node.getAttribute("post-title") || textOf(titleEl) || "";
         const url = absUrl(permalink);
         if (url) items.push({kind: "post", id: postIdAttr, permalink: url, sub, title});
         return;
       }
-      const commentIdAttr = firstThingId(node, "t1");
-      const isComment = tag === "SHREDDIT-PROFILE-COMMENT" || tag === "SHREDDIT-COMMENT" || (tag === "DIV" && cls && cls.contains("thing") && cls.contains("comment")) || !!commentIdAttr;
+      let commentIdAttr = firstThingId(node, "t1");
+      const isComment =
+        tag === "SHREDDIT-PROFILE-COMMENT" ||
+        tag === "SHREDDIT-COMMENT" ||
+        (tag === "DIV" && cls && cls.contains("thing") && cls.contains("comment")) ||
+        (node.getAttribute && node.getAttribute("data-testid") === "profile-comment") ||
+        !!commentIdAttr;
       if (isComment) {
+        if (!commentIdAttr) {
+          const idHost = findDeep(node, (el) => !!firstThingId(el, "t1"));
+          if (idHost) commentIdAttr = firstThingId(idHost, "t1");
+        }
         const expectedCid = commentIdAttr ? commentIdAttr.slice(3).toLowerCase() : "";
         let permalink = node.getAttribute("permalink") || node.getAttribute("data-permalink") || "";
         if (!permalink || !parseCommentPath(permalink)) {
           let fallbackLink = null;
+          let metaLink = null;
           const exactLink = findDeep(node, (el) => {
             if (el.tagName !== "A") return false;
             const parsed = parseCommentPath(el.getAttribute("href") || "");
             if (!parsed) return false;
             if (!fallbackLink) fallbackLink = parsed.url;
+            if (!metaLink && !inCommentBody(el, node)) metaLink = parsed.url;
             return expectedCid && parsed.cid === expectedCid;
           });
-          permalink = (exactLink && absUrl(exactLink.getAttribute("href"))) || fallbackLink || permalink;
+          permalink = (exactLink && absUrl(exactLink.getAttribute("href"))) || metaLink || fallbackLink || permalink;
         }
-        const sub = node.getAttribute("subreddit-name") || node.getAttribute("data-subreddit") || "";
-        const title = node.getAttribute("post-title") || "";
+        const sub = node.getAttribute("subreddit-name") || node.getAttribute("data-subreddit") || (node.getAttribute("subreddit-prefixed-name") || "").replace(/^r\//i, "");
+        let title = node.getAttribute("post-title") || "";
+        if (!title) {
+          const postTitleEl = findDeep(node, (el) => {
+            if (el.tagName !== "A" || inCommentBody(el, node)) return false;
+            return !!parsePostPath(el.getAttribute("href") || "");
+          });
+          if (postTitleEl) title = textOf(postTitleEl);
+        }
         const url = absUrl(permalink);
         if (url) items.push({kind: "comment", id: commentIdAttr, permalink: url, sub, title});
         return;
@@ -1500,31 +1600,74 @@ EXTRACT_SAVED_JS = r"""
       for (const child of node.children) walk(child);
     }
   }
-  walk(feed);
+  walk(primaryRoot);
+  if (!items.length) {
+    const mainRoot = document.querySelector("main") || document;
+    if (mainRoot !== primaryRoot) {
+      walk(mainRoot);
+    }
+  }
   const nextEl = document.querySelector(".next-button a[href]");
   const nextUrl = nextEl ? nextEl.href : "";
-  return {items, nextUrl};
+  const pending = !!(
+    primaryRoot &&
+    primaryRoot.querySelector &&
+    primaryRoot.querySelector('faceplate-partial[loading], faceplate-loader, shreddit-async-loader[loading], [aria-busy="true"]')
+  );
+  return {items, nextUrl, pending};
 }
 """
 
 SAVED_SCROLL_JS = r"""
 () => {
-  const feed = document.querySelector("shreddit-feed");
-  if (feed) {
-    const partial = feed.querySelector('faceplate-partial[loading="lazy"], faceplate-partial[loading="action"]');
-    if (partial && partial.scrollIntoView) {
-      partial.scrollIntoView({behavior: "instant", block: "center"});
-    }
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    return !!r && r.width > 0 && r.height > 0;
   }
-  window.scrollTo(0, document.body ? document.body.scrollHeight : document.documentElement.scrollHeight);
-  const root = feed || document;
-  const btns = root.querySelectorAll("button, faceplate-tracker button");
-  for (const btn of btns) {
-    const t = (btn.innerText || btn.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
-    if (/^(view|load|show)\s+more(\s+(posts|comments|items|results))?$/.test(t)) {
-      btn.click();
-      return "clicked";
+  function findVisibleMoreButton(root) {
+    const queue = [root];
+    const seen = new Set();
+    while (queue.length) {
+      const node = queue.shift();
+      if (!node || seen.has(node)) continue;
+      seen.add(node);
+      if (node.nodeType === 1 && node.tagName === "BUTTON" && isVisible(node)) {
+        const t = (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+        if (/^(view|load|show)\s+more(\s+(posts|comments|items|results))?$/.test(t)) {
+          return node;
+        }
+      }
+      if (node.shadowRoot) queue.push(node.shadowRoot);
+      if (node.children) {
+        for (const ch of node.children) queue.push(ch);
+      }
     }
+    return null;
+  }
+  const feed = document.querySelector("shreddit-feed");
+  const root = feed || document.querySelector("main") || document;
+  const moreBtn = findVisibleMoreButton(root);
+  if (moreBtn) {
+    moreBtn.scrollIntoView({behavior: "instant", block: "center"});
+    moreBtn.click();
+    return "clicked";
+  }
+  const partial = root.querySelector('faceplate-partial[loading="lazy"], faceplate-partial[loading="action"]');
+  if (partial && partial.scrollIntoView) {
+    partial.scrollIntoView({behavior: "instant", block: "center"});
+    window.dispatchEvent(new Event("scroll"));
+    return "partial";
+  }
+  const docHeight = Math.max(
+    document.body ? document.body.scrollHeight : 0,
+    document.documentElement ? document.documentElement.scrollHeight : 0
+  );
+  const prevY = window.scrollY || 0;
+  window.scrollTo(0, docHeight);
+  if (Math.abs((window.scrollY || 0) - prevY) < 4 && docHeight > 300) {
+    window.scrollTo(0, Math.max(0, docHeight - 250));
+    window.scrollTo(0, docHeight);
   }
   return "scrolled";
 }
@@ -2453,6 +2596,389 @@ def download_post_image(root, snap, *, fetcher=None, item=None, clock=None, dela
     return modified
 
 
+def is_video_url(url):
+    """Return True when url points to a supported Reddit or direct video resource."""
+    if not _public_http(url):
+        return False
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if host == "v.redd.it" and parts.path.strip("/"):
+        return True
+    if host == "packaged-media.redd.it":
+        return True
+    ext = PurePosixPath(parts.path).suffix.lower()
+    if ext in VIDEO_EXTENSIONS:
+        return True
+    if host in {"i.imgur.com", "imgur.com"} and ext == ".gifv":
+        return True
+    return False
+
+
+def _vreddit_id(url):
+    """Extract the v.redd.it video ID from a v.redd.it URL, or return None."""
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if (parts.hostname or "").lower() != "v.redd.it":
+        return None
+    segments = [seg for seg in parts.path.split("/") if seg]
+    return segments[0] if segments else None
+
+
+def _normalize_video_url(url):
+    url = (url or "").strip()
+    if not url:
+        return ""
+    vid = _vreddit_id(url)
+    if vid:
+        return f"https://v.redd.it/{vid}"
+    return url
+
+
+def local_video_path(root, snap):
+    """Return the Path to the locally saved video file for snap if it exists."""
+    if not snap:
+        return None
+    rel = snap.get("video") or ""
+    if not rel:
+        return None
+    candidate = root / rel
+    return candidate if candidate.is_file() else None
+
+
+def _extract_video_url_from_container(post):
+    """Extract a video URL from a <shreddit-post> node (shreddit-player, video, or packaged-media-json)."""
+    for node in post.descendants():
+        if _in_tag(node, "shreddit-comment"):
+            continue
+        if node.tag == "shreddit-player":
+            src = (node.attrs.get("src") or "").strip()
+            if src and is_video_url(src):
+                return _normalize_video_url(src)
+            pkg = node.attrs.get("packaged-media-json") or ""
+            if pkg:
+                try:
+                    data = json.loads(html_unescape(pkg))
+                except (ValueError, TypeError):
+                    data = None
+                if isinstance(data, dict):
+                    perms = ((data.get("playbackMp4s") or {}).get("permutations") or [])
+                    best_url = ""
+                    best_rank = (-1, -1)
+                    for perm in perms:
+                        source = perm.get("source") if isinstance(perm, dict) else None
+                        if not isinstance(source, dict):
+                            continue
+                        u = (source.get("url") or "").strip()
+                        if not is_video_url(u):
+                            continue
+                        dims = source.get("dimensions") or {}
+                        rank = (int(dims.get("height") or 0), int(source.get("bitrateBps") or 0))
+                        if rank > best_rank:
+                            best_rank = rank
+                            best_url = u
+                    if best_url:
+                        return best_url
+        elif node.tag in {"video", "source"}:
+            src = (node.attrs.get("src") or "").strip()
+            if src and is_video_url(src):
+                return _normalize_video_url(src)
+    return ""
+
+
+def _desired_video_for_snap(root, snap, item=None):
+    """Return normalized video URL for snap, inspecting saved raw HTML if needed."""
+    if not snap:
+        return ""
+    explicit = (snap.get("video_url") or "").strip()
+    if is_video_url(explicit):
+        return _normalize_video_url(explicit)
+    permalink = snap.get("permalink") or ""
+    outbound = external_link(snap.get("url") or "", permalink)
+    if is_video_url(outbound):
+        return _normalize_video_url(outbound)
+    pid = snap.get("id")
+    if pid:
+        raw_path = find_saved_page(root, pid, [snap.get("sub"), (item or {}).get("sub")])
+        if raw_path is not None:
+            html = raw_path.read_text(encoding="utf-8", errors="replace")
+            extracted = extract_from_html(html)
+            vurl = (extracted.get("video_url") or "").strip()
+            if is_video_url(vurl):
+                snap["video_url"] = _normalize_video_url(vurl)
+                return snap["video_url"]
+    return ""
+
+
+def _find_tool(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    for prefix in ("/opt/homebrew/bin", "/usr/local/bin"):
+        candidate = Path(prefix) / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def _download_bytes_http(url, *, max_bytes=MAX_VIDEO_BYTES, timeout=VIDEO_TIMEOUT_SECONDS, accept="*/*"):
+    """Fetch URL bytes via stdlib urllib with a size cap. Returns (data, content_type)."""
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (compatible; RedditArchive/1.0)",
+            "Accept": accept,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            content_type = resp.headers.get("Content-Type", "")
+            length_header = resp.headers.get("Content-Length")
+            if length_header:
+                try:
+                    if int(length_header) > max_bytes:
+                        raise ValueError("media exceeds size limit")
+                except ValueError as err:
+                    if "size limit" in str(err):
+                        raise
+            data = resp.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise ValueError("media exceeds size limit")
+            return data, content_type
+    except urllib.error.HTTPError as err:
+        raise ValueError(f"HTTP {err.code}") from err
+    except urllib.error.URLError as err:
+        raise ValueError(f"network error: {err.reason}") from err
+
+
+def _xml_local_name(tag):
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def _parse_dash_mpd(mpd_bytes, base_url):
+    """Parse a DASH MPD manifest and return (best_video_url, best_audio_url)."""
+    root = ET.fromstring(mpd_bytes)
+    best_video = None
+    best_video_rank = (-1, -1, -1)
+    best_audio = None
+    best_audio_bw = -1
+
+    for elem in root.iter():
+        if _xml_local_name(elem.tag) != "AdaptationSet":
+            continue
+        content_type = (elem.attrib.get("contentType") or "").lower()
+        aset_mime = (elem.attrib.get("mimeType") or "").lower()
+        for rep in elem:
+            if _xml_local_name(rep.tag) != "Representation":
+                continue
+            mime = (rep.attrib.get("mimeType") or aset_mime).lower()
+            is_video = content_type == "video" or mime.startswith("video/")
+            is_audio = content_type == "audio" or mime.startswith("audio/")
+            base_el = next((c for c in rep if _xml_local_name(c.tag) == "BaseURL"), None)
+            if base_el is None or not (base_el.text or "").strip():
+                continue
+            rel_url = base_el.text.strip()
+            full_url = rel_url if _public_http(rel_url) else base_url.rstrip("/") + "/" + rel_url.lstrip("/")
+            bw = int(rep.attrib.get("bandwidth") or 0)
+            if is_video:
+                h = int(rep.attrib.get("height") or 0)
+                w = int(rep.attrib.get("width") or 0)
+                rank = (h, w, bw)
+                if rank > best_video_rank:
+                    best_video_rank = rank
+                    best_video = full_url
+            elif is_audio:
+                if bw >= best_audio_bw:
+                    best_audio_bw = bw
+                    best_audio = full_url
+    return best_video, best_audio
+
+
+def _mux_video_audio(video_bytes, audio_bytes, dest_path):
+    """Mux separate video and audio MP4 streams into dest_path using ffmpeg."""
+    ffmpeg = _find_tool("ffmpeg")
+    if not ffmpeg:
+        raise ValueError("ffmpeg not found to mux video and audio")
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest_path.parent) as tmp_dir:
+        tmp = Path(tmp_dir)
+        v_file = tmp / "video.mp4"
+        a_file = tmp / "audio.mp4"
+        out_file = tmp / "out.mp4"
+        v_file.write_bytes(video_bytes)
+        a_file.write_bytes(audio_bytes)
+        proc = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                str(v_file),
+                "-i",
+                str(a_file),
+                "-c",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(out_file),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if proc.returncode != 0 or not out_file.is_file() or out_file.stat().st_size == 0:
+            detail = (proc.stderr or proc.stdout or "ffmpeg failed").strip()
+            raise ValueError(f"ffmpeg mux failed: {detail}")
+        os.replace(out_file, dest_path)
+    return dest_path
+
+
+def _download_vreddit_dash(video_id, dest_path):
+    """Download a v.redd.it video (and audio if present) via DASHPlaylist.mpd."""
+    base_url = f"https://v.redd.it/{video_id}/"
+    mpd_bytes, _ = _download_bytes_http(
+        f"{base_url}DASHPlaylist.mpd",
+        max_bytes=2 * 1024 * 1024,
+        accept="application/dash+xml,application/xml,text/xml,*/*",
+    )
+    v_url, a_url = _parse_dash_mpd(mpd_bytes, base_url)
+    if not v_url:
+        raise ValueError("no video stream in DASHPlaylist.mpd")
+    v_bytes, _ = _download_bytes_http(v_url, accept="video/mp4,video/*,*/*")
+    if not v_bytes:
+        raise ValueError("empty video stream")
+    if a_url:
+        try:
+            a_bytes, _ = _download_bytes_http(a_url, accept="audio/mp4,audio/*,*/*")
+        except ValueError:
+            a_bytes = b""
+        if a_bytes:
+            return _mux_video_audio(v_bytes, a_bytes, dest_path)
+    write_bytes(dest_path, v_bytes)
+    return dest_path
+
+
+def _download_with_ytdlp(url, dest_base):
+    """Fallback video download via yt-dlp CLI."""
+    ytdlp = _find_tool("yt-dlp")
+    if not ytdlp:
+        raise ValueError("yt-dlp not found")
+    ffmpeg = _find_tool("ffmpeg")
+    dest_base.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest_base.parent) as tmp_dir:
+        tmp = Path(tmp_dir)
+        out_tmpl = str(tmp / "video.%(ext)s")
+        cmd = [
+            ytdlp,
+            "--no-playlist",
+            "--no-warnings",
+            "--merge-output-format",
+            "mp4",
+            "-f",
+            "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+            "-o",
+            out_tmpl,
+        ]
+        if ffmpeg:
+            cmd.extend(["--ffmpeg-location", ffmpeg])
+        cmd.append(url)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "yt-dlp failed").strip().splitlines()
+            raise ValueError(detail[-1] if detail else "yt-dlp failed")
+        files = [p for p in tmp.iterdir() if p.is_file() and p.stat().st_size > 0]
+        if not files:
+            raise ValueError("yt-dlp produced no output")
+        chosen = files[0]
+        ext = chosen.suffix.lower() if chosen.suffix.lower() in VIDEO_EXTENSIONS else ".mp4"
+        final_dest = dest_base.with_suffix(ext)
+        os.replace(chosen, final_dest)
+        return final_dest
+
+
+def _video_ext(url, content_type):
+    mime = (content_type or "").split(";", 1)[0].strip().lower()
+    if mime in VIDEO_MIME_TO_EXT:
+        return VIDEO_MIME_TO_EXT[mime]
+    if mime and not mime.startswith("video/") and mime != "application/octet-stream":
+        return None
+    ext = PurePosixPath(urlsplit(url).path).suffix.lower()
+    if ext == ".gifv":
+        return ".mp4"
+    if ext in VIDEO_EXTENSIONS:
+        return ext
+    return ".mp4" if mime.startswith("video/") else None
+
+
+def download_video_http(video_url, dest_base, *, permalink=""):
+    """Download a video for video_url into dest_base.<ext> and return the saved Path."""
+    vid = _vreddit_id(video_url)
+    if vid:
+        try:
+            return _download_vreddit_dash(vid, dest_base.with_suffix(".mp4"))
+        except Exception as dash_err:
+            target = permalink or video_url
+            try:
+                return _download_with_ytdlp(target, dest_base)
+            except Exception as ytdlp_err:
+                raise ValueError(f"DASH ({dash_err}); yt-dlp ({ytdlp_err})") from dash_err
+
+    fetch_url = video_url
+    parts = urlsplit(video_url)
+    if PurePosixPath(parts.path).suffix.lower() == ".gifv":
+        fetch_url = urlunsplit((parts.scheme, parts.netloc, parts.path[:-5] + ".mp4", parts.query, ""))
+
+    ext_hint = PurePosixPath(urlsplit(fetch_url).path).suffix.lower()
+    if ext_hint in VIDEO_EXTENSIONS or (parts.hostname or "").lower() == "packaged-media.redd.it":
+        data, content_type = _download_bytes_http(fetch_url, accept="video/*,*/*;q=0.8")
+        ext = _video_ext(fetch_url, content_type)
+        if not ext or not data:
+            raise ValueError(f"not a video ({content_type or 'empty'})")
+        dest = dest_base.with_suffix(ext)
+        write_bytes(dest, data)
+        return dest
+
+    return _download_with_ytdlp(permalink or video_url, dest_base)
+
+
+def download_post_video(root, snap, *, fetcher=None, item=None):
+    """Download the video for snap and update snap['video'].
+
+    Returns True if snap was modified.
+    """
+    if not snap:
+        return False
+    if local_video_path(root, snap) is not None:
+        return False
+    video_url = _desired_video_for_snap(root, snap, item=item)
+    if not video_url:
+        return False
+
+    dest_base = media_path(root, snap["id"], snap.get("sub"), ".mp4").with_suffix("")
+    fetch = fetcher or download_video_http
+    try:
+        saved_path = fetch(video_url, dest_base, permalink=snap.get("permalink") or "")
+    except BrowserClosed:
+        raise
+    except Exception as error:
+        snap["video_error"] = str(error)
+        print(f"  Could not save video for {snap['id']} ({error}): {video_url}", flush=True)
+        return True
+
+    if not saved_path or not Path(saved_path).is_file():
+        snap["video_error"] = "video file missing after download"
+        return True
+    rel = Path(saved_path).relative_to(root).as_posix()
+    snap["video"] = rel
+    snap.pop("video_error", None)
+    print(f"  Saved video -> {rel}", flush=True)
+    return True
+
+
 def dedupe_media(root, catalog):
     """Remove duplicate preview/original local media entries and renumber remaining files."""
     posts_updated = 0
@@ -2552,52 +3078,71 @@ def dedupe_media(root, catalog):
     return posts_updated, files_removed
 
 
-def backfill_media(root, catalog, *, fetcher=None, clock=None, delay=DEFAULT_EXPAND_DELAY, refresh=False, limit=None):
-    """Download missing post and gallery/carousel images for previously saved threads."""
+def backfill_media(root, catalog, *, fetcher=None, video_fetcher=None, clock=None, delay=DEFAULT_EXPAND_DELAY, refresh=False, limit=None):
+    """Download missing post images, carousels, and videos for previously saved threads."""
     dedupe_media(root, catalog)
     candidates = []
     for row in iter_threads(catalog, root):
         snap = row["snap"]
         if not snap:
             continue
-        if not refresh and snap.get("media_error"):
+        desired_images = _desired_images_for_snap(root, snap, item=row["item"])
+        existing_images = local_media_items(root, snap)
+        need_images = bool(desired_images and len(existing_images) < len(desired_images))
+        if need_images and not refresh and snap.get("media_error"):
+            need_images = False
+        desired_video = _desired_video_for_snap(root, snap, item=row["item"])
+        need_video = bool(desired_video and local_video_path(root, snap) is None)
+        if need_video and not refresh and snap.get("video_error"):
+            need_video = False
+        if not need_images and not need_video:
             continue
-        desired = _desired_images_for_snap(root, snap, item=row["item"])
-        if not desired:
-            continue
-        existing = local_media_items(root, snap)
-        if len(existing) >= len(desired):
-            continue
-        candidates.append((row, snap, desired))
+        candidates.append((row, snap, desired_images if need_images else [], need_video))
     if not candidates:
         return 0
     total = len(candidates) if limit is None else min(len(candidates), limit)
     print(
-        f"Checking {total} previously saved {'post' if total == 1 else 'posts'} for local image backup.",
+        f"Checking {total} previously saved {'post' if total == 1 else 'posts'} for local media backup.",
         flush=True,
     )
     saved = 0
-    for idx, (row, snap, desired) in enumerate(candidates[:total]):
+    for idx, (row, snap, desired, need_video) in enumerate(candidates[:total]):
         if idx and clock:
             clock(delay)
-        count_label = f"{len(desired)} images" if len(desired) > 1 else "1 image"
-        print(f"  [media {idx + 1}/{total}] {row['pid']} ({count_label})", flush=True)
-        before = len(local_media_items(root, snap))
-        changed = download_post_image(
-            root,
-            snap,
-            fetcher=fetcher,
-            item=row["item"],
-            clock=clock,
-            delay=delay,
-        )
+        parts = []
+        if desired:
+            parts.append(f"{len(desired)} images" if len(desired) > 1 else "1 image")
+        if need_video:
+            parts.append("1 video")
+        print(f"  [media {idx + 1}/{total}] {row['pid']} ({', '.join(parts)})", flush=True)
+        before_imgs = len(local_media_items(root, snap))
+        had_video = local_video_path(root, snap) is not None
+        changed = False
+        if desired:
+            changed = download_post_image(
+                root,
+                snap,
+                fetcher=fetcher,
+                item=row["item"],
+                clock=clock,
+                delay=delay,
+            ) or changed
+        if need_video:
+            changed = download_post_video(
+                root,
+                snap,
+                fetcher=video_fetcher,
+                item=row["item"],
+            ) or changed
         if changed:
             write_json(data_path(root, row["pid"]), snap)
             render_thread(root, snap, set(row["item"].get("comments") or []))
-            after = len(local_media_items(root, snap))
-            if after > before:
-                saved += after - before
-    print(f"Saved {saved} {'image' if saved == 1 else 'images'} for previously saved posts.", flush=True)
+            after_imgs = len(local_media_items(root, snap))
+            if after_imgs > before_imgs:
+                saved += after_imgs - before_imgs
+            if not had_video and local_video_path(root, snap) is not None:
+                saved += 1
+    print(f"Saved {saved} media {'item' if saved == 1 else 'items'} for previously saved posts.", flush=True)
     return saved
 
 
@@ -3137,6 +3682,7 @@ def undelete_posts(
                         clock=clock,
                         delay=delay,
                     )
+                    download_post_video(root, snap, item=item)
                 after_imgs = len(local_media_items(root, snap))
                 if after_imgs > before_imgs:
                     downloaded_images += after_imgs - before_imgs
@@ -3186,6 +3732,8 @@ def parse_saved_row(kind, row):
                 raise ValueError("Missing or unrecognized post/comment ID")
             return pid, "", "Unknown", "", url.split("#", 1)[0]
     sub, pid, slug, cid = match.groups() if match else (None, None, None, None)
+    if sub and parts.path.lower().startswith(("/user/", "/u/")) and not sub.lower().startswith("u_"):
+        sub = f"u_{sub}"
     if kind == "post":
         if pid and given and pid.lower() != given:
             raise ValueError("Post ID and permalink disagree")
@@ -3337,8 +3885,9 @@ def inventory(root, source, *, allow_missing=False):
             if allow_missing:
                 return catalog
             raise ValueError(
-                "First run: pass the path to your Reddit export ZIP, "
-                "or to the folder that already contains saved_posts.csv and saved_comments.csv."
+                "No inventory.json found. Run with --scrape-saved (or --scrape-saved --browse) "
+                "to scrape https://www.reddit.com/user/<user>/saved/ in Firefox, or pass a "
+                "Reddit export ZIP/folder as an alternative for large saved lists."
             )
         return catalog
     rejected = []
@@ -3564,7 +4113,7 @@ def apply_export(root, catalog):
         if not own or (not own.get("post") and not own.get("comments")):
             continue
         snap = snapshot_from_export(pid, item, own)
-        for key in ("media", "media_items", "images", "media_error"):
+        for key in ("media", "media_items", "images", "media_error", "video", "video_url", "video_error"):
             if current and current.get(key):
                 snap[key] = current[key]
         write_json(path, snap)
@@ -3614,7 +4163,9 @@ def rebuild_from_pages(root, catalog):
             "capped": bool((existing or {}).get("capped")),
         }
         snap = _preserve_recovered_fields(snap, existing)
-        for key in ("media", "media_items", "media_error"):
+        if not snap.get("video_url") and capture.get("video_url"):
+            snap["video_url"] = capture["video_url"]
+        for key in ("media", "media_items", "media_error", "video", "video_url", "video_error"):
             if existing and existing.get(key):
                 snap[key] = existing[key]
         if existing and existing.get("comments"):
@@ -3942,6 +4493,7 @@ def normalize_capture(payload):
         "created": created,
         "url": url,
         "images": images,
+        "video_url": _normalize_video_url(str(payload.get("video_url") or "")),
         "removed": body.strip().lower() in REMOVED,
         "comments": comments,
     }
@@ -3949,7 +4501,7 @@ def normalize_capture(payload):
 
 def merge_captures(base, extra):
     merged = dict(base)
-    for key in ("title", "body", "author", "sub", "url"):
+    for key in ("title", "body", "author", "sub", "url", "video_url"):
         if not merged.get(key) and extra.get(key):
             merged[key] = extra[key]
     if merged.get("created") is None and extra.get("created") is not None:
@@ -4447,6 +4999,7 @@ def _extract_old(root):
         "created": parse_time(link.attrs.get("data-timestamp")),
         "url": url,
         "images": normalize_image_entries(images, url),
+        "video_url": video_url,
         "comments": comments,
     }
 
@@ -4462,7 +5015,7 @@ def _extract_shreddit(root):
     comment_nodes = [node for node in root.descendants() if node.tag == "shreddit-comment"]
     if not posts and not comment_nodes:
         return None
-    title = body = author = sub = url = ""
+    title = body = author = sub = url = video_url = ""
     created = None
     images = []
     if posts:
@@ -4484,6 +5037,7 @@ def _extract_shreddit(root):
             ]
             for container in media_containers:
                 images.extend(_extract_images_from_container(container))
+        video_url = _extract_video_url_from_container(post)
     comments = []
     for node in comment_nodes:
         cid = (node.attrs.get("thingid") or node.attrs.get("comment-id") or "").lower().removeprefix("t1_")
@@ -4512,6 +5066,7 @@ def _extract_shreddit(root):
         "created": created,
         "url": url,
         "images": normalize_image_entries(images, url),
+        "video_url": video_url,
         "comments": comments,
     }
 
@@ -4601,6 +5156,10 @@ def post_unsave_reason(root, snap, item=None, *, pid="", errors=None, refresh=Fa
     desired = _desired_images_for_snap(root, snap, item=item)
     if desired and len(local_media_items(root, snap)) < len(desired):
         return "missing local media"
+    if snap.get("video_error"):
+        return "pending video error"
+    if _desired_video_for_snap(root, snap, item=item) and local_video_path(root, snap) is None:
+        return "missing local video"
     recovered = isinstance(snap.get("recovered"), dict) and bool(snap["recovered"].get("sources"))
     body = (snap.get("body") or "").strip()
     if recovered:
@@ -4986,38 +5545,54 @@ def render_thread(root, snap, saved_ids):
         )
     outbound = external_link(snap.get("url") or "", permalink)
     saved_media = local_media_items(root, snap)
-    if len(saved_media) == 1:
-        item = saved_media[0]
-        rel_img = "../../" + item["rel"]
-        orig_url = item.get("url") or outbound
-        cap_bits = []
-        if item.get("caption"):
-            cap_bits.append(esc(item["caption"]))
-        cap_bits.append("Saved locally")
+    saved_video = local_video_path(root, snap)
+    if saved_video is not None:
+        rel_vid = "../../" + saved_video.relative_to(root).as_posix()
+        poster_attr = f' poster="{esc("../../" + saved_media[0]["rel"])}"' if len(saved_media) == 1 else ""
+        orig_url = snap.get("video_url") or outbound
+        cap_bits = ["Saved locally"]
         if orig_url:
-            cap_bits.append(f'<a href="{esc(orig_url)}">Original image URL</a>')
+            cap_bits.append(f'<a href="{esc(orig_url)}">Original video URL</a>')
         parts.append(
             f'<figure class="media">'
-            f'<a href="{esc(rel_img)}"><img src="{esc(rel_img)}" alt="{esc(title)}" loading="lazy"></a>'
+            f'<video controls preload="metadata" playsinline{poster_attr}>'
+            f'<source src="{esc(rel_vid)}">'
+            f'</video>'
             f'<figcaption>{" · ".join(cap_bits)}</figcaption></figure>'
         )
-    elif len(saved_media) > 1:
-        parts.append('<div class="gallery">')
-        total_imgs = len(saved_media)
-        for idx, item in enumerate(saved_media, start=1):
+    if saved_media and (saved_video is None or len(saved_media) > 1):
+        if len(saved_media) == 1:
+            item = saved_media[0]
             rel_img = "../../" + item["rel"]
-            cap_bits = [f"Image {idx} of {total_imgs}"]
+            orig_url = item.get("url") or outbound
+            cap_bits = []
             if item.get("caption"):
                 cap_bits.append(esc(item["caption"]))
-            if item.get("url"):
-                cap_bits.append(f'<a href="{esc(item["url"])}">Original</a>')
+            cap_bits.append("Saved locally")
+            if orig_url:
+                cap_bits.append(f'<a href="{esc(orig_url)}">Original image URL</a>')
             parts.append(
                 f'<figure class="media">'
-                f'<a href="{esc(rel_img)}"><img src="{esc(rel_img)}" alt="{esc(title)} (image {idx})" loading="lazy"></a>'
+                f'<a href="{esc(rel_img)}"><img src="{esc(rel_img)}" alt="{esc(title)}" loading="lazy"></a>'
                 f'<figcaption>{" · ".join(cap_bits)}</figcaption></figure>'
             )
-        parts.append("</div>")
-    elif outbound:
+        else:
+            parts.append('<div class="gallery">')
+            total_imgs = len(saved_media)
+            for idx, item in enumerate(saved_media, start=1):
+                rel_img = "../../" + item["rel"]
+                cap_bits = [f"Image {idx} of {total_imgs}"]
+                if item.get("caption"):
+                    cap_bits.append(esc(item["caption"]))
+                if item.get("url"):
+                    cap_bits.append(f'<a href="{esc(item["url"])}">Original</a>')
+                parts.append(
+                    f'<figure class="media">'
+                    f'<a href="{esc(rel_img)}"><img src="{esc(rel_img)}" alt="{esc(title)} (image {idx})" loading="lazy"></a>'
+                    f'<figcaption>{" · ".join(cap_bits)}</figcaption></figure>'
+                )
+            parts.append("</div>")
+    elif saved_video is None and outbound:
         parts.append(f'<p><a href="{esc(outbound)}">Original post link</a></p>')
     post_body = _clean_body(snap.get("body") or "")
     if post_body:
@@ -5126,10 +5701,14 @@ def _render_dashboard_card(card):
     parts.append('<div class="card-body"><div class="card-meta">')
     parts.append(f'<button type="button" class="sub-tag" data-sub-filter="{esc(sub_key)}">r/{esc(sub)}</button>')
     parts.append(f'<span>{esc(date_str)}</span>')
-    if media_n == 1:
+    if card.get("has_video"):
+        parts.append('<span class="badge">Video</span>')
+    if media_n == 1 and not card.get("has_video"):
         parts.append('<span class="badge">1 image</span>')
-    elif media_n > 1:
-        parts.append(f'<span class="badge">{media_n} images</span>')
+    elif media_n > 1 or (media_n == 1 and card.get("has_video") and card.get("image_count", media_n) > 1):
+        img_n = card.get("image_count", media_n)
+        if img_n > 1:
+            parts.append(f'<span class="badge">{img_n} images</span>')
     if card["capped"]:
         parts.append('<span class="badge badge-warn">Capped</span>')
     elif card["export_only"]:
@@ -5279,10 +5858,11 @@ def _build_dashboard(cards_data, *, posts, saved_comments, browser_n, export_n, 
             '<button type="button" id="empty-reset" class="reset-btn">Clear filters</button>'
             "</div>"
         )
+    export_footer = f" · {export_n} export-only" if export_n else ""
     parts.extend([
         "</main>",
         '<footer class="site-footer">',
-        f"<span>{posts} saved posts · {saved_comments} saved comments · {browser_n} browser captures · {export_n} export-only</span>",
+        f"<span>{posts} saved posts · {saved_comments} saved comments · {browser_n} browser captures{export_footer}</span>",
         "<span>Dates in UTC · Offline archive</span>",
         "</footer>",
         "</div>",
@@ -5311,6 +5891,8 @@ def render(root, catalog, errors, *, rewrite_threads=True):
         body_snippet = ""
         thumb_rel = ""
         media_count = 0
+        image_count = 0
+        has_video = False
         comment_count = 0
         capped = False
         export_only = False
@@ -5338,7 +5920,9 @@ def render(root, catalog, errors, *, rewrite_threads=True):
             author = snap.get("author") or ""
             comment_count = len(snap.get("comments") or [])
             media_items = local_media_items(root, snap)
-            media_count = len(media_items)
+            has_video = local_video_path(root, snap) is not None
+            image_count = len(media_items)
+            media_count = image_count + (1 if has_video and image_count == 0 else 0)
             if media_items:
                 thumb_rel = media_items[0]["rel"]
             raw_body = _one_line(snap.get("body") or "")
@@ -5383,6 +5967,8 @@ def render(root, catalog, errors, *, rewrite_threads=True):
                 "author": author,
                 "comment_count": comment_count,
                 "media_count": media_count,
+                "image_count": image_count if snap else 0,
+                "has_video": has_video if snap else False,
                 "thumb_rel": thumb_rel,
                 "body_snippet": body_snippet,
                 "search_blob": search_blob,
@@ -5395,11 +5981,12 @@ def render(root, catalog, errors, *, rewrite_threads=True):
             }
         )
     total = posts + saved_comments
+    export_summary = f" {export_n} with your text from the export." if export_n else ""
     summary = (
         f"{posts} saved {'post' if posts == 1 else 'posts'} and "
         f"{saved_comments} saved {'comment' if saved_comments == 1 else 'comments'} across "
         f"{len(rows)} {'thread' if len(rows) == 1 else 'threads'}. "
-        f"{browser_n} saved in the browser. {export_n} with your text from the export. "
+        f"{browser_n} saved in the browser.{export_summary} "
         f"{len(queue)} still to open. {covered}/{total} saves have local text."
     )
     write(
@@ -5617,6 +6204,7 @@ def save_capture(root, catalog, row, capture, loaded, errors, *, fetcher=None, c
         "own_post": bool((catalog.get("own") or {}).get(pid, {}).get("post")),
         "url": outbound,
         "images": images,
+        "video_url": _normalize_video_url(capture.get("video_url") or ""),
         "removed": bool(capture.get("removed")),
         "comments": capture.get("comments") or [],
         "permalink": permalink,
@@ -5629,6 +6217,7 @@ def save_capture(root, catalog, row, capture, loaded, errors, *, fetcher=None, c
         snap = _preserve_recovered_fields(snap, old)
         old_sub = old.get("sub") or ""
         old_items = local_media_items(root, old)
+        old_video = local_video_path(root, old)
         if sub_folder(old_sub) != sub_folder(sub):
             html_path(root, pid, old_sub).unlink(missing_ok=True)
             page_path(root, pid, old_sub).unlink(missing_ok=True)
@@ -5641,11 +6230,22 @@ def save_capture(root, catalog, row, capture, loaded, errors, *, fetcher=None, c
             if moved:
                 snap["media_items"] = moved
                 snap["media"] = moved[0]["path"]
-        elif old_items:
-            snap["media_items"] = [{"path": m["rel"], "url": m["url"], "caption": m["caption"]} for m in old_items]
-            snap["media"] = old_items[0]["rel"]
+            if old_video is not None:
+                new_v = media_path(root, pid, sub, old_video.suffix)
+                new_v.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(old_video, new_v)
+                snap["video"] = new_v.relative_to(root).as_posix()
+        else:
+            if old_items:
+                snap["media_items"] = [{"path": m["rel"], "url": m["url"], "caption": m["caption"]} for m in old_items]
+                snap["media"] = old_items[0]["rel"]
+            if old_video is not None:
+                snap["video"] = old_video.relative_to(root).as_posix()
+        if not snap.get("video_url") and old.get("video_url"):
+            snap["video_url"] = old["video_url"]
     write(page_path(root, pid, sub), loaded or "")
     download_post_image(root, snap, fetcher=fetcher, item=item, clock=clock, delay=delay)
+    download_post_video(root, snap, item=item)
     write_json(data_path(root, pid), snap)
     errors.pop(pid, None)
     write_json(root / "errors.json", errors)
@@ -5700,11 +6300,11 @@ def resolve_saved_target(user, saved_url=None):
         if not is_reddit_url(saved_url):
             raise ValueError("--saved-url must be a Reddit http(s) URL.")
         path = urlsplit(saved_url).path
-        match = re.match(r"^/(?:user|u)/([^/]+)/saved/?$", path, re.I)
+        match = re.match(r"^/(?:user|u)/([^/]+)/saved(?:/|$)", path, re.I)
         target_user = match.group(1) if match else username
         return saved_url, target_user
     if not username:
-        raise ValueError("--user cannot be empty when --check-saved is used.")
+        raise ValueError("--user cannot be empty when --scrape-saved, --check-saved, or --unsave is used.")
     return f"https://www.reddit.com/user/{quote(username, safe='_-')}/saved/", username
 
 
@@ -5713,7 +6313,9 @@ def same_saved_page(current_url, saved_url):
         return False
     cur_path = re.sub(r"^/u/", "/user/", urlsplit(current_url).path.rstrip("/").lower())
     want_path = re.sub(r"^/u/", "/user/", urlsplit(saved_url).path.rstrip("/").lower())
-    return cur_path == want_path
+    if cur_path == want_path:
+        return True
+    return want_path.endswith("/saved") and cur_path.startswith(want_path + "/")
 
 
 def is_empty_saved_page(info):
@@ -5775,7 +6377,7 @@ def normalize_saved_item(raw):
     parts = urlsplit(raw_url)
     clean_url = urlunsplit((parts.scheme or "https", parts.netloc or "www.reddit.com", parts.path, "", ""))
     try:
-        pid, cid, sub, label, permalink = parse_saved_row(
+        pid, cid, sub, slug_label, permalink = parse_saved_row(
             kind,
             {"id": str(raw.get("id") or ""), "permalink": clean_url},
         )
@@ -5784,16 +6386,19 @@ def normalize_saved_item(raw):
     if sub == "Unknown" and raw.get("sub"):
         sub = str(raw.get("sub")).removeprefix("r/").strip() or "Unknown"
     raw_title = str(raw.get("title") or "").strip()
-    if kind == "comment" and label.lower() == "comment":
-        label = raw_title
-    elif kind == "post" and not label and raw_title:
-        label = raw_title
+    if kind == "comment":
+        label = raw_title if slug_label.lower() == "comment" else (slug_label or raw_title)
+        slug = ""
+    else:
+        slug = slug_label
+        label = raw_title or slug_label
     return {
         "kind": kind,
         "pid": pid,
         "cid": cid,
         "sub": sub,
         "label": label,
+        "slug": slug,
         "permalink": permalink,
     }
 
@@ -5807,7 +6412,7 @@ def is_saved_item_known(catalog, parsed):
     return parsed["cid"] in (item.get("comments") or [])
 
 
-def apply_saved_items(root, catalog, errors, parsed_items):
+def apply_saved_items(root, catalog, errors, parsed_items, *, ensure_file=False):
     added_posts = 0
     added_comments = 0
     errors_changed = False
@@ -5816,7 +6421,8 @@ def apply_saved_items(root, catalog, errors, parsed_items):
         cid = parsed["cid"]
         sub = parsed["sub"]
         label = parsed["label"]
-        link = thread_permalink(sub, pid, "" if parsed["kind"] == "comment" else label)
+        slug = parsed.get("slug") if "slug" in parsed else ("" if parsed["kind"] == "comment" else label)
+        link = thread_permalink(sub, pid, "" if parsed["kind"] == "comment" else slug)
         item = remember_thread(catalog, pid, sub, label, link)
         if errors.get(pid) == "not found":
             errors.pop(pid, None)
@@ -5825,7 +6431,7 @@ def apply_saved_items(root, catalog, errors, parsed_items):
             if not item.get("post"):
                 item["post"] = True
                 added_posts += 1
-            if link and (not item.get("permalink") or label):
+            if link and (not item.get("permalink") or slug):
                 item["permalink"] = link
         else:
             if cid not in item["comments"]:
@@ -5840,8 +6446,9 @@ def apply_saved_items(root, catalog, errors, parsed_items):
                 else:
                     snap["complete"] = False
                     write_json(data_path(root, pid), snap)
-    if added_posts or added_comments:
-        write_json(root / "inventory.json", catalog)
+    dest = root / "inventory.json"
+    if added_posts or added_comments or (ensure_file and not dest.exists()):
+        write_json(dest, catalog)
     if errors_changed:
         write_json(root / "errors.json", errors)
     return added_posts, added_comments
@@ -5918,13 +6525,26 @@ def _print_saved_wall(kind, saved_url, info):
         print(WALL_COPY.get(kind, WALL_COPY["blocked"]), flush=True)
 
 
+def _call_saved_step(fn, settings, clock):
+    for attempt in range(3):
+        try:
+            return fn()
+        except BrowserClosed:
+            raise
+        except Exception as error:
+            if attempt < 2 and _is_transient_nav_error(error):
+                clock(settings.expand_delay)
+                continue
+            raise
+
+
 def scan_saved_page(session, catalog, saved_url, target_user, settings, clock, *, full_scan=False, collected=None):
-    """Open saved_url in session, pause for login/checks if needed, and collect new saves."""
+    """Open saved_url in session, pause for login/checks if needed, and collect saved items."""
     if collected is None:
         collected = []
     session.open_saved(saved_url)
     clock(settings.expand_delay)
-    info = session.saved_state()
+    info = _call_saved_step(session.saved_state, settings, clock)
     wall = classify_saved_page(info, target_user=target_user, status=getattr(session, "status", None))
     if wall == "rate_limit":
         print(WALL_COPY["rate_limit"], flush=True)
@@ -5941,17 +6561,22 @@ def scan_saved_page(session, catalog, saved_url, target_user, settings, clock, *
         if state == "gave_up":
             print("Stopped: could not reach the saved tab. Run the same command to try again.", flush=True)
             return ("stopped", collected, 0)
+        info = _call_saved_step(session.saved_state, settings, clock)
 
     seen_keys = set()
     consecutive_known = 0
     pages = 0
+    iterations = 0
     stalled_scrolls = 0
+    reported_bucket = 0
+    max_iterations = MAX_SAVED_PAGES * 2
 
-    while pages < MAX_SAVED_PAGES:
-        pages += 1
-        payload = session.extract_saved() or {}
+    while pages < MAX_SAVED_PAGES and iterations < max_iterations:
+        iterations += 1
+        payload = _call_saved_step(session.extract_saved, settings, clock) or {}
         raw_items = payload.get("items") or []
         next_url = payload.get("nextUrl") or ""
+        pending = bool(payload.get("pending"))
         added_this_pass = 0
         caught_up = False
         for raw in raw_items:
@@ -5971,6 +6596,15 @@ def scan_saved_page(session, catalog, saved_url, target_user, settings, clock, *
             else:
                 consecutive_known = 0
                 collected.append(parsed)
+        if added_this_pass or next_url:
+            pages += 1
+        bucket = len(seen_keys) // 50
+        if bucket > reported_bucket and not caught_up:
+            reported_bucket = bucket
+            print(
+                f"  Scanned {len(seen_keys)} items so far ({len(collected)} new)...",
+                flush=True,
+            )
         if caught_up:
             break
         if next_url:
@@ -5981,15 +6615,18 @@ def scan_saved_page(session, catalog, saved_url, target_user, settings, clock, *
             session.open_saved(next_url)
             clock(settings.expand_delay)
         else:
+            if not raw_items and not pending and is_empty_saved_page(info):
+                break
             if added_this_pass == 0:
                 stalled_scrolls += 1
-                if stalled_scrolls >= 3:
+                max_stalls = MAX_SAVED_PENDING_STALLS if pending else MAX_SAVED_STALLS
+                if stalled_scrolls >= max_stalls:
                     break
             else:
                 stalled_scrolls = 0
             session.scroll_saved()
             clock(settings.expand_delay)
-        info = session.saved_state()
+        info = _call_saved_step(session.saved_state, settings, clock)
         wall = classify_saved_page(info, target_user=target_user, status=getattr(session, "status", None))
         if wall == "rate_limit":
             print(WALL_COPY["rate_limit"], flush=True)
@@ -6003,6 +6640,7 @@ def scan_saved_page(session, catalog, saved_url, target_user, settings, clock, *
             if state == "gave_up":
                 print("Stopped: lost the saved tab while scanning. Saves already found are kept.", flush=True)
                 return ("stopped", collected, len(seen_keys))
+            info = _call_saved_step(session.saved_state, settings, clock)
     return ("ok", collected, len(seen_keys))
 
 
@@ -6015,6 +6653,7 @@ def check_saved(
     saved_url,
     target_user,
     full_scan=False,
+    scrape_mode=False,
     session_factory=None,
     clock,
     session=None,
@@ -6027,7 +6666,10 @@ def check_saved(
     status = "ok"
     scanned = 0
     try:
-        print(f"Checking {saved_url} for new saves...", flush=True)
+        if scrape_mode:
+            print(f"Scraping {saved_url} for saved posts and comments...", flush=True)
+        else:
+            print(f"Checking {saved_url} for new saves...", flush=True)
         status, collected, scanned = scan_saved_page(
             session,
             catalog,
@@ -6039,27 +6681,74 @@ def check_saved(
             collected=collected,
         )
     finally:
-        added_posts, added_comments = apply_saved_items(root, catalog, errors, collected)
+        added_posts, added_comments = apply_saved_items(
+            root,
+            catalog,
+            errors,
+            collected,
+            ensure_file=(status == "ok"),
+        )
         if owns_session:
             close = getattr(session, "close", None)
             if close:
                 close()
     total_added = added_posts + added_comments
+    action_past = "Scraped" if scrape_mode else "Checked"
+    hint_flag = "--scrape-saved --browse" if scrape_mode else "--check-saved --browse"
     if total_added:
         print(
-            f"Checked {saved_url} (scanned {scanned} {'item' if scanned == 1 else 'items'}): "
+            f"{action_past} {saved_url} (scanned {scanned} {'item' if scanned == 1 else 'items'}): "
             f"added {added_posts} saved {'post' if added_posts == 1 else 'posts'} and "
             f"{added_comments} saved {'comment' if added_comments == 1 else 'comments'} to inventory.json.",
             flush=True,
         )
         if not will_browse and status == "ok":
-            print("Run with --browse (or --check-saved --browse) to archive queued threads.", flush=True)
+            print(f"Run with --browse (or {hint_flag}) to archive queued threads.", flush=True)
     elif status == "ok":
-        print(
-            f"Checked {saved_url} (scanned {scanned} {'item' if scanned == 1 else 'items'}): no new saves found.",
-            flush=True,
-        )
+        if scrape_mode and scanned == 0:
+            print(f"Scraped {saved_url}: no saved items found on the page.", flush=True)
+        elif scrape_mode:
+            print(
+                f"Scraped {saved_url} (scanned {scanned} {'item' if scanned == 1 else 'items'}): "
+                f"all {scanned} {'item is' if scanned == 1 else 'items are'} already in inventory.json.",
+                flush=True,
+            )
+        else:
+            print(
+                f"Checked {saved_url} (scanned {scanned} {'item' if scanned == 1 else 'items'}): no new saves found.",
+                flush=True,
+            )
     return 0 if status == "ok" else 2
+
+
+def scrape_saved(
+    root,
+    catalog,
+    errors,
+    settings,
+    *,
+    saved_url,
+    target_user,
+    session_factory=None,
+    clock,
+    session=None,
+    will_browse=False,
+):
+    """Scrape the full /saved/ page in Firefox and update inventory.json."""
+    return check_saved(
+        root,
+        catalog,
+        errors,
+        settings,
+        saved_url=saved_url,
+        target_user=target_user,
+        full_scan=True,
+        scrape_mode=True,
+        session_factory=session_factory,
+        clock=clock,
+        session=session,
+        will_browse=will_browse,
+    )
 
 
 def _to_old_reddit_url(url):
@@ -6681,7 +7370,7 @@ class FirefoxSession:
 
     def open(self, url, wait_selector="shreddit-post, div.thing.link"):
         if not is_reddit_url(url):
-            raise ValueError("The queue only opens Reddit links from your export.")
+            raise ValueError("Only Reddit URLs can be opened in Firefox.")
 
         def go():
             self.status = None
@@ -6934,14 +7623,15 @@ def build_parser():
         "export",
         nargs="?",
         type=Path,
-        help="path to the Reddit export ZIP, or to a folder that already contains the saved CSVs",
+        help="optional alternative: path to a Reddit export ZIP or folder containing saved CSVs (useful for large save lists >1,000 items)",
     )
     parser.add_argument("--out", type=Path, default=Path.home() / "Desktop" / "Reddit Archive")
-    parser.add_argument("--browse", action="store_true", help="open each remaining thread in a visible Firefox window")
-    parser.add_argument("--check-saved", action="store_true", help="check your Reddit /saved/ tab in Firefox for new saves and add them to inventory.json")
-    parser.add_argument("--user", default=DEFAULT_SAVED_USER, help=f"Reddit username whose /saved/ tab to check (default: {DEFAULT_SAVED_USER})")
-    parser.add_argument("--saved-url", help="override the /saved/ tab URL (default: https://www.reddit.com/user/<user>/saved/)")
-    parser.add_argument("--full-saved-scan", action="store_true", help="scan all pages of /saved/ instead of stopping at already-saved items")
+    parser.add_argument("--browse", action="store_true", help="open each remaining thread in a visible Firefox window (scrapes /saved/ first on a brand-new archive)")
+    parser.add_argument("--scrape-saved", action="store_true", help="scrape your full Reddit /saved/ page in Firefox and record saved posts/comments in inventory.json")
+    parser.add_argument("--check-saved", action="store_true", help="incrementally check your Reddit /saved/ tab in Firefox for new saves and add them to inventory.json")
+    parser.add_argument("--user", default=DEFAULT_SAVED_USER, help=f"Reddit username whose /saved/ page to scrape or check (default: {DEFAULT_SAVED_USER})")
+    parser.add_argument("--saved-url", help="override the /saved/ URL (default: https://www.reddit.com/user/<user>/saved/)")
+    parser.add_argument("--full-saved-scan", action="store_true", help="with --check-saved, scan all pages of /saved/ instead of stopping at already-saved items")
     parser.add_argument("--unsave", action="store_true", help="unsave backed-up posts and comments from Reddit after verifying local archive and media")
     parser.add_argument("--dry-run", action="store_true", help="with --unsave, preview backed-up items eligible to unsave without opening Firefox")
     parser.add_argument("--fetch-media", action="store_true", help="download and embed post and carousel images for previously saved threads without opening Firefox")
@@ -6978,14 +7668,14 @@ def validate_args(args):
         raise ValueError("--port must be from 0 to 65535.")
     if args.dry_run and not args.unsave:
         raise ValueError("--dry-run can only be used with --unsave.")
-    if args.dry_run and (args.check_saved or args.browse or args.serve):
-        raise ValueError("--dry-run cannot be combined with --check-saved, --browse, or --serve.")
+    if args.dry_run and (args.scrape_saved or args.check_saved or args.browse or args.serve):
+        raise ValueError("--dry-run cannot be combined with --scrape-saved, --check-saved, --browse, or --serve.")
     if args.delete:
         for raw_pid in args.delete:
             pid = raw_pid.strip().lower().removeprefix("t3_")
             if not ID.fullmatch(pid):
                 raise ValueError(f"Invalid thread ID for --delete: {raw_pid}")
-    if args.check_saved or args.unsave or args.saved_url:
+    if args.scrape_saved or args.check_saved or args.unsave or args.saved_url:
         resolve_saved_target(args.user, args.saved_url)
 
 
@@ -7065,6 +7755,10 @@ def delete_thread(root, catalog, errors, pid):
         for media_item in local_media_items(root, snap):
             media_item["path"].unlink(missing_ok=True)
             _remove_empty_dir(media_item["path"].parent)
+        video_file = local_video_path(root, snap)
+        if video_file is not None:
+            video_file.unlink(missing_ok=True)
+            _remove_empty_dir(video_file.parent)
 
     threads.pop(pid, None)
     (catalog.get("own") or {}).pop(pid, None)
@@ -7120,14 +7814,54 @@ def serve_archive(root, catalog, errors, *, port=8765, open_browser=True):
                 self.send_error(404, "Not found")
                 return
             mime, _ = mimetypes.guess_type(str(target))
-            data = target.read_bytes()
+            size = target.stat().st_size
+            range_hdr = self.headers.get("Range")
+            if range_hdr and range_hdr.startswith("bytes=") and size > 0:
+                spec = range_hdr[6:].split(",", 1)[0].strip()
+                start_s, _, end_s = spec.partition("-")
+                try:
+                    if start_s == "":
+                        suffix_len = int(end_s)
+                        start = max(0, size - suffix_len)
+                        end = size - 1
+                    else:
+                        start = int(start_s)
+                        end = int(end_s) if end_s else size - 1
+                except ValueError:
+                    self.send_error(416, "Requested Range Not Satisfiable")
+                    return
+                if start < 0 or end < start or start >= size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+                end = min(end, size - 1)
+                length = end - start + 1
+                self.send_response(206)
+                self.send_header("Content-Type", mime or "application/octet-stream")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("Content-Length", str(length))
+                self.end_headers()
+                with target.open("rb") as fh:
+                    fh.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = fh.read(min(65536, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+                return
             self.send_response(200)
             self.send_header("Content-Type", mime or "application/octet-stream")
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(size))
             if target.suffix == ".html":
                 self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(data)
+            with target.open("rb") as fh:
+                shutil.copyfileobj(fh, self.wfile)
 
         def do_POST(self):
             if urlsplit(self.path).path != "/api/delete":
@@ -7201,9 +7935,29 @@ def main(argv=None):
     os.umask(0o077)
     root = args.out.expanduser().resolve()
     source = args.export.expanduser() if args.export else None
+    will_run_browser_pipeline = not args.delete and not args.serve and not (args.unsave and args.dry_run)
+    auto_scrape_on_first_run = (
+        will_run_browser_pipeline
+        and args.browse
+        and source is None
+        and not args.scrape_saved
+        and not args.check_saved
+        and not (root / "inventory.json").exists()
+    )
+    implicit_saved_url_scrape = (
+        will_run_browser_pipeline
+        and bool(args.saved_url)
+        and not args.unsave
+        and not args.check_saved
+        and not args.scrape_saved
+    )
+    do_scrape_saved = will_run_browser_pipeline and (
+        args.scrape_saved or auto_scrape_on_first_run or implicit_saved_url_scrape
+    )
+    do_check_saved = will_run_browser_pipeline and args.check_saved and not do_scrape_saved
     code = 0
     with archive_lock(root):
-        catalog = inventory(root, source, allow_missing=args.check_saved)
+        catalog = inventory(root, source, allow_missing=(do_scrape_saved or do_check_saved))
         if args.rebuild:
             rebuild_from_pages(root, catalog)
         if args.dedupe_media:
@@ -7231,7 +7985,7 @@ def main(argv=None):
                         limit=args.limit,
                     )
                 finally:
-                    if not (args.serve or args.check_saved or args.browse or args.fetch_media or args.unsave):
+                    if not (args.serve or do_scrape_saved or do_check_saved or args.browse or args.fetch_media or args.unsave):
                         render(root, catalog, errors, rewrite_threads=False)
             if args.fetch_media and not args.browse and not args.serve:
                 try:
@@ -7244,7 +7998,7 @@ def main(argv=None):
                         limit=args.limit,
                     )
                 finally:
-                    if not (args.check_saved or args.unsave):
+                    if not (do_scrape_saved or do_check_saved or args.unsave):
                         render(root, catalog, errors, rewrite_threads=False)
             if args.serve:
                 render(root, catalog, errors)
@@ -7253,11 +8007,11 @@ def main(argv=None):
                 code = unsave_dry_run(root, catalog, errors, refresh=args.refresh, limit=args.limit)
                 if args.undelete or args.fetch_media or args.rebuild or args.dedupe_media or source is not None:
                     render(root, catalog, errors, rewrite_threads=False)
-            elif args.check_saved or args.browse or args.unsave:
+            elif do_scrape_saved or do_check_saved or args.browse or args.unsave:
                 profile = (args.profile or (root / "firefox-profile")).expanduser().resolve()
                 saved_url, target_user = (
                     resolve_saved_target(args.user, args.saved_url)
-                    if (args.check_saved or args.unsave or args.saved_url)
+                    if (do_scrape_saved or do_check_saved or args.unsave or args.saved_url)
                     else ("", "")
                 )
                 settings = Settings(
@@ -7270,7 +8024,7 @@ def main(argv=None):
                     unsave=args.unsave,
                     target_user=target_user,
                 )
-                if args.unsave and not args.check_saved and not args.browse:
+                if args.unsave and not do_scrape_saved and not do_check_saved and not args.browse:
                     candidates, _, _ = summarize_unsave_status(root, catalog, errors, refresh=args.refresh)
                     if not candidates:
                         unsave_from_saved(
@@ -7288,7 +8042,21 @@ def main(argv=None):
                         return
                 session = open_firefox(profile)
                 try:
-                    if args.check_saved:
+                    if do_scrape_saved:
+                        if auto_scrape_on_first_run:
+                            print(f"No inventory.json or export provided; scraping {saved_url} first...", flush=True)
+                        code = scrape_saved(
+                            root,
+                            catalog,
+                            errors,
+                            settings,
+                            saved_url=saved_url,
+                            target_user=target_user,
+                            clock=sleep_seconds,
+                            session=session,
+                            will_browse=args.browse,
+                        )
+                    elif do_check_saved:
                         code = check_saved(
                             root,
                             catalog,
@@ -7351,7 +8119,7 @@ def main(argv=None):
                     close = getattr(session, "close", None)
                     if close:
                         close()
-                    if args.check_saved or args.browse or args.undelete or args.fetch_media or args.rebuild or args.dedupe_media or source is not None:
+                    if do_scrape_saved or do_check_saved or args.browse or args.undelete or args.fetch_media or args.rebuild or args.dedupe_media or source is not None:
                         render(root, catalog, errors, rewrite_threads=False)
             elif not args.undelete and not args.fetch_media:
                 render(root, catalog, errors)

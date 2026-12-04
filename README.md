@@ -7,7 +7,7 @@ Offline, local-first archive of your saved Reddit posts and comments (plus your 
 ## Requirements & Setup
 
 - **Python 3** (a virtual environment is present at `.venvs/`)
-- **Playwright + Firefox** (required only for `--check-saved`, `--browse`, and `--unsave` without `--dry-run`):
+- **Playwright + Firefox** (required only for `--scrape-saved`, `--check-saved`, `--browse`, and `--unsave` without `--dry-run`):
   ```bash
   .venvs/bin/python -m pip install playwright
   .venvs/bin/python -m playwright install firefox
@@ -42,7 +42,7 @@ By default, files are written under `~/Desktop/Reddit Archive` (override with `-
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `export` *(positional, optional)* | `None` | Path to a Reddit export `.zip` or folder containing `saved_posts.csv` and `saved_comments.csv` (and optional `posts.csv` / `comments.csv`). Optional once `inventory.json` exists or when using `--check-saved`. |
+| `export` *(positional, optional)* | `None` | Alternative checklist source: path to a Reddit export `.zip` or folder containing `saved_posts.csv` and `saved_comments.csv` (and optional `posts.csv` / `comments.csv`). Useful for large saved lists (>1,000 items, where Reddit's web `/saved/` feed caps out) or offline/own-writing imports. |
 | `--out <dir>` | `~/Desktop/Reddit Archive` | Archive root directory. |
 | `--profile <dir>` | `<out>/firefox-profile` | Persistent Firefox profile directory. |
 
@@ -50,23 +50,24 @@ By default, files are written under `~/Desktop/Reddit Archive` (override with `-
 
 | Flag | Network / Browser | Description |
 | --- | --- | --- |
-| *(no action flags)* | Offline | Imports `export` (if provided) and renders `index.html`, `queue.html`, and `threads/`. |
+| *(no action flags)* | Offline | Imports `export` (if provided) and renders `index.html`, `queue.html`, and `threads/` from an existing `inventory.json`. |
+| `--scrape-saved` | Firefox | Primary discovery mode: opens `https://www.reddit.com/user/<username>/saved/`, waits if login or a human check is needed, scrolls/pages through your entire visible saved list, and populates `inventory.json` without needing a CSV export. |
+| `--check-saved` | Firefox | Incremental check: opens `/user/<username>/saved/` and stops once it reaches already-known items (unless `--full-saved-scan` is passed). |
+| `--browse` | Firefox | Opens each remaining queued thread in a visible Firefox window, expands comments, saves HTML/data, and downloads media. On a brand-new archive without `inventory.json` or `export`, automatically runs `--scrape-saved` first. |
+| `--unsave` | Firefox | Unsave verified backed-up posts and comments from Reddit `/saved/`. |
+| `--undelete` | HTTP APIs (no Firefox) | Recovers missing title, author, body, link, and image/gallery data for deleted/removed posts via Arctic Shift and PullPush, downloads recovered images, and marks recovered posts. |
+| `--fetch-media` | HTTP (no Firefox) | Downloads and embeds missing post and gallery/carousel images for previously saved threads. |
 | `--rebuild` | Offline | Re-parses already saved raw HTML under `pages/` without opening a browser or touching the network. |
 | `--dedupe-media` | Offline | Removes duplicate preview/original images from previously saved threads. |
 | `--delete <PID ...>` | Offline | Deletes one or more thread IDs (optional `t3_` prefix) from `inventory.json`, `errors.json`, `data/`, `threads/`, `pages/`, and `media/`, then re-renders index/queue. |
-| `--undelete` | HTTP APIs (no Firefox) | Recovers missing title, author, body, link, and image/gallery data for deleted/removed posts via Arctic Shift and PullPush, downloads recovered images, and marks recovered posts. |
-| `--fetch-media` | HTTP (no Firefox) | Downloads and embeds missing post and gallery/carousel images for previously saved threads. |
-| `--check-saved` | Firefox | Opens `/user/<username>/saved/`, waits if login or a human check is needed, scans for newly saved posts/comments, and adds them to `inventory.json`. |
-| `--browse` | Firefox | Opens each remaining queued thread in a visible Firefox window, expands comments, saves HTML/data, and downloads media. |
-| `--unsave` | Firefox | Unsave verified backed-up posts and comments from Reddit `/saved/`. |
 | `--serve` | Local HTTP (`127.0.0.1`) | Serves the local archive so thread pages support one-click delete (`POST /api/delete`). |
 
 ### Mode-Specific Options
 
-- **For `--check-saved` / `--unsave`:**
-  - `--user <name>`: Reddit username whose `/saved/` tab to check or unsave from (default: `brenex`).
-  - `--saved-url <url>`: Override the `/saved/` URL (default: `https://www.reddit.com/user/<user>/saved/`).
-  - `--full-saved-scan`: Scan all pages of `/saved/` instead of stopping at already-saved items (`--check-saved`).
+- **For `--scrape-saved` / `--check-saved` / `--unsave`:**
+  - `--user <name>`: Reddit username whose `/saved/` page to scrape, check, or unsave from (default: `brenex`).
+  - `--saved-url <url>`: Override the `/saved/` URL (default: `https://www.reddit.com/user/<user>/saved/`). Passing `--saved-url` without `--unsave` or `--check-saved` scrapes that URL automatically.
+  - `--full-saved-scan`: With `--check-saved`, scan all pages of `/saved/` instead of stopping at already-saved items.
   - `--dry-run`: With `--unsave`, preview eligible items without opening Firefox.
 - **For `--serve`:**
   - `--port <int>`: Local HTTP port, `0–65535` (default: `8765`).
@@ -95,18 +96,19 @@ When multiple flags are passed to `reddit_archive.py`, stages execute in this or
 3. `--undelete`
 4. `--fetch-media` *(skipped if `--browse` or `--serve` is also passed)*
 5. `--serve` *(if set, starts the local server and skips step 6)* **or** `--unsave --dry-run` *(skips Firefox)*
-6. Single shared Firefox session: `--check-saved` → `--browse` → `--unsave`
+6. Single shared Firefox session: `--scrape-saved` (or `--check-saved`) → `--browse` → `--unsave`
 
 ### Rules, Overrides & Caveats
 
 - **Validation errors (script exits immediately):**
   - `--dry-run` **requires** `--unsave`.
-  - `--dry-run` **cannot** be combined with `--check-saved`, `--browse`, or `--serve`.
+  - `--dry-run` **cannot** be combined with `--scrape-saved`, `--check-saved`, `--browse`, or `--serve`.
   - `--delay < 10`, `--expand-delay < 1`, `--max-expansions` outside `1–200`, `--limit < 1`, `--port` outside `0–65535`, or malformed `--delete` IDs are rejected.
 - **Silent overrides:**
   - `--delete` short-circuits all network, browser, and server flags.
-  - `--serve` skips `--fetch-media`, `--check-saved`, `--browse`, and `--unsave`.
-  - `--browse` skips standalone `--fetch-media` (because `--browse` already backfills missing images).
+  - `--serve` skips `--fetch-media`, `--scrape-saved`, `--check-saved`, `--browse`, and `--unsave`.
+  - `--browse` skips standalone `--fetch-media` (because `--browse` already backfills missing images), and on a brand-new archive (no `inventory.json` and no `export`) automatically runs `--scrape-saved` first.
+  - `--scrape-saved` takes precedence over `--check-saved` if both are passed (performing one full `/saved/` scan).
 - **Shared `--limit` across `--browse` + `--unsave`:**
   - When `--browse` and `--unsave` run in the same invocation, `--limit` caps the **combined** count: if `--browse` opens `K` threads, `--unsave` processes at most `limit - K` items.
 
@@ -114,38 +116,44 @@ When multiple flags are passed to `reddit_archive.py`, stages execute in this or
 
 ## Example Workflows
 
-**1. Initial import from a Reddit export ZIP (offline):**
+**1. Scrape `/user/brenex/saved/` and build the checklist (no CSV export needed):**
+```bash
+.venvs/bin/python reddit_archive.py --scrape-saved
+```
+
+**2. Full sync cycle (scrape `/saved/` → archive all threads → unsave backed-up items) in one Firefox session:**
+```bash
+.venvs/bin/python reddit_archive.py --scrape-saved --browse --unsave
+```
+
+**3. Small test batch with faster pacing (or incremental check for new saves):**
+```bash
+.venvs/bin/python reddit_archive.py --scrape-saved --browse --limit 10 --delay 12 --expand-delay 1
+.venvs/bin/python reddit_archive.py --check-saved --browse
+```
+
+**4. Alternative method for large save lists (>1,000 items) or own writing via Reddit export ZIP:**
 ```bash
 .venvs/bin/python reddit_archive.py ~/Downloads/reddit-export.zip
 ```
 
-**2. Full sync cycle (discover new saves → archive them → unsave backed-up items) in one Firefox session:**
-```bash
-.venvs/bin/python reddit_archive.py --check-saved --browse --unsave
-```
-
-**3. Small test batch with faster pacing:**
-```bash
-.venvs/bin/python reddit_archive.py --check-saved --browse --limit 10 --delay 12 --expand-delay 1
-```
-
-**4. Recover deleted/removed posts, then backfill missing images (no Firefox):**
+**5. Recover deleted/removed posts, then backfill missing images (no Firefox):**
 ```bash
 .venvs/bin/python reddit_archive.py --undelete --fetch-media
 ```
 
-**5. Preview eligible unsave targets, then unsave up to 25 items for a specific user:**
+**6. Preview eligible unsave targets, then unsave up to 25 items for a specific user:**
 ```bash
 .venvs/bin/python reddit_archive.py --unsave --dry-run --user my_username
 .venvs/bin/python reddit_archive.py --unsave --user my_username --limit 25
 ```
 
-**6. Offline maintenance (re-parse raw HTML, clean duplicate media, and browse locally):**
+**7. Offline maintenance (re-parse raw HTML, clean duplicate media, and browse locally):**
 ```bash
 .venvs/bin/python reddit_archive.py --rebuild --dedupe-media --serve --port 8765
 ```
 
-**7. Delete specific threads from the local archive:**
+**8. Delete specific threads from the local archive:**
 ```bash
 .venvs/bin/python reddit_archive.py --delete 1n33ac6 t3_abc123
 ```
@@ -154,8 +162,8 @@ When multiple flags are passed to `reddit_archive.py`, stages execute in this or
 
 ## Operational Notes & Safety
 
-- **Safe interruption:** Pressing `Ctrl+C` stops cleanly after saving completed threads; re-run the same command to resume.
+- **Safe interruption:** Pressing `Ctrl+C` stops cleanly after saving completed threads (and any items already scraped from `/saved/`); re-run with `--scrape-saved` or `--browse` to resume.
 - **Concurrency:** `.archive.lock` prevents two processes from modifying the same archive simultaneously.
 - **Unsave guardrails:** `--unsave` only removes items from Reddit `/saved/` after verifying a complete local archive with downloaded media and non-removed content (or recovered via `--undelete`). Always check with `--unsave --dry-run` first.
-- **Browser login & challenges:** If Reddit prompts for login or a human verification check during `--check-saved`, `--browse`, or `--unsave`, complete it directly in the visible Firefox window; the script waits and continues once resolved.
+- **Browser login & challenges:** If Reddit prompts for login or a human verification check during `--scrape-saved`, `--check-saved`, `--browse`, or `--unsave`, complete it directly in the visible Firefox window; the script waits and continues once resolved.
 - **File permissions & timestamps:** Sets `umask(0o077)` (owner-only permissions) and records dates in UTC.
