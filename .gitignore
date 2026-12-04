@@ -1,0 +1,28 @@
+# Python / virtual environments
+__pycache__/
+*.py[cod]
+.venvs/
+lib/
+
+# Browser session, locks, and run state
+firefox-profile/
+.archive.lock
+.refresh-formatting-state.json
+
+# Personal Reddit exports and generated archive data
+export_*/
+*.zip
+data/
+pages/
+threads/
+media/
+inventory.json
+errors.json
+index.html
+queue.html
+missing-media.csv
+unrecognized.csv
+unresolved.csv
+
+# macOS
+.DS_Store
