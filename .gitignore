@@ -2,7 +2,6 @@
 __pycache__/
 *.py[cod]
 .venvs/
-lib/
 
 # Browser session and lock
 firefox-profile/
@@ -19,7 +18,6 @@ inventory.json
 errors.json
 index.html
 queue.html
-missing-media.csv
 unrecognized.csv
 unresolved.csv
 
