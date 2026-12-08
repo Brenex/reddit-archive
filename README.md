@@ -18,7 +18,7 @@ Offline, local-first archive of your saved Reddit posts and comments (plus your 
 
 ## Archive Layout
 
-By default, files are written under `~/Desktop/Reddit Archive` (override with `--out`):
+By default, files are written under `~/Downloads/Reddit Archive` (override with `--out`):
 
 | Path | Purpose |
 | --- | --- |
@@ -43,7 +43,7 @@ By default, files are written under `~/Desktop/Reddit Archive` (override with `-
 | Flag | Default | Description |
 | --- | --- | --- |
 | `export` *(positional, optional)* | `None` | Alternative checklist source: path to a Reddit export `.zip` or folder containing `saved_posts.csv` and `saved_comments.csv` (and optional `posts.csv` / `comments.csv`). Useful for large saved lists (>1,000 items, where Reddit's web `/saved/` feed caps out) or offline/own-writing imports. |
-| `--out <dir>` | `~/Desktop/Reddit Archive` | Archive root directory. |
+| `--out <dir>` | `~/Downloads/Reddit Archive` | Archive root directory. |
 | `--profile <dir>` | `<out>/firefox-profile` | Persistent Firefox profile directory. |
 
 ### Action Modes

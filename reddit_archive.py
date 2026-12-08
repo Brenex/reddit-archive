@@ -62,7 +62,7 @@ content (or recovered via --undelete). Combine with --browse to unsave each
 thread right after archiving it, or run standalone to unsave previously backed-up
 items from /user/<username>/saved/. Use --unsave --dry-run to preview targets.
 
-Default output is ~/Desktop/Reddit Archive. Dates written into the archive are UTC.
+Default output is ~/Downloads/Reddit Archive. Dates written into the archive are UTC.
 """
 from __future__ import annotations
 
@@ -440,90 +440,119 @@ THREAD_JS = r"""(() => {
   }
 })();"""
 
-DASHBOARD_CSS = """:root{color-scheme:light dark;--bg:#f6f7f9;--surface:#ffffff;--surface-2:#eef1f5;--border:#d4dce5;--border-strong:#768394;--text:#111827;--text-muted:#4b5563;--accent:#0c547d;--accent-soft:#e6f2fa;--accent-text:#094060;--warn:#9a3412;--warn-bg:#ffedd5;--recovered:#166534;--recovered-bg:#dcfce7;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 12px rgba(15,23,42,.04);--radius:12px}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1419;--surface:#182028;--surface-2:#222c37;--border:#2d3a47;--border-strong:#6e8094;--text:#edf2f7;--text-muted:#9fb0c2;--accent:#67b8ec;--accent-soft:#183448;--accent-text:#bae3fc;--warn:#fdba74;--warn-bg:#431407;--recovered:#86efac;--recovered-bg:#14532d;--shadow:0 1px 2px rgba(0,0,0,.35),0 6px 16px rgba(0,0,0,.25)}}
-:root[data-theme="dark"]{--bg:#0f1419;--surface:#182028;--surface-2:#222c37;--border:#2d3a47;--border-strong:#6e8094;--text:#edf2f7;--text-muted:#9fb0c2;--accent:#67b8ec;--accent-soft:#183448;--accent-text:#bae3fc;--warn:#fdba74;--warn-bg:#431407;--recovered:#86efac;--recovered-bg:#14532d;--shadow:0 1px 2px rgba(0,0,0,.35),0 6px 16px rgba(0,0,0,.25)}
+DASHBOARD_CSS = """:root{color-scheme:light dark;--font-serif:'Iowan Old Style','Palatino Linotype','Book Antiqua',Georgia,serif;--font-sans:system-ui,-apple-system,'SF Pro Text','Segoe UI',sans-serif;--text-heading:1.125rem;--text-body:0.9375rem;--text-sm:0.8125rem;--bg:light-dark(#f4f5f2,#111312);--surface:light-dark(#ffffff,#181b19);--surface-2:light-dark(#eaede9,#212623);--border:light-dark(#d5dad4,#2b312d);--border-strong:light-dark(#8b948c,#5a655e);--text:light-dark(#141715,#eff1ee);--text-muted:light-dark(#525b55,#9aa49e);--accent:light-dark(#c2361c,#f26c50);--accent-soft:light-dark(#faeae6,#2d1915);--accent-text:light-dark(#9e2812,#ffb4a3);--ink-on-accent:light-dark(#ffffff,#111312);--warn:light-dark(#9a4a08,#fdba74);--recovered:light-dark(#1a663c,#6ee7a8);--radius:6px;--ease:cubic-bezier(0.22,1,0.36,1)}
+:root:has(> head > meta[name="color-scheme"][content="dark"]){color-scheme:dark}
+:root:has(> head > meta[name="color-scheme"][content="light"]){color-scheme:light}
 *,*::before,*::after{box-sizing:border-box}
-body{margin:0;font:1rem/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);text-align:start}
+body{margin:0;font-family:var(--font-sans);font-size:var(--text-body);line-height:1.5;background:var(--bg);color:var(--text);text-align:start;-webkit-font-smoothing:antialiased}
 a{color:var(--accent)}
 .visually-hidden:where(:not(:focus-within,:active)){position:absolute!important;clip-path:inset(50%)!important;overflow:hidden!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;border:0!important;white-space:nowrap!important}
-.skip-link:focus{position:fixed;inset-block-start:.75rem;inset-inline-start:.75rem;z-index:100;padding:.55rem .9rem;background:var(--surface);color:var(--text);border:2px solid var(--accent);border-radius:8px;font-weight:600;text-decoration:none}
-.shell{max-inline-size:78rem;margin-inline:auto;padding:1.5rem 1.25rem 3.5rem}
-.topbar{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:1rem;margin-block-end:1.25rem}
-.title-group h1{margin:0;font-size:clamp(1.5rem,1.2rem + 1.4vw,2.15rem);line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
-.subtitle{margin:.3rem 0 0;color:var(--text-muted);font-size:.95rem;max-inline-size:65ch}
-.top-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
-.util-link,.btn-toggle{display:inline-flex;align-items:center;gap:.35rem;min-block-size:2.25rem;padding:.35rem .75rem;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font:inherit;font-size:.875rem;text-decoration:none;cursor:pointer}
-.util-link:hover,.btn-toggle:hover{border-color:var(--accent);background:var(--surface-2)}
-.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr));gap:.75rem;margin-block-end:1.25rem}
-.stat-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.8rem 1rem;box-shadow:var(--shadow)}
-.stat-value{font-size:1.4rem;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
-.stat-label{font-size:.82rem;color:var(--text-muted);margin-top:.15rem}
-.controls{position:sticky;top:.5rem;z-index:20;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.85rem;box-shadow:var(--shadow);margin-block-end:1rem;display:flex;flex-direction:column;gap:.75rem}
-.controls-row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
-.search-wrap{flex:1 1 16rem;min-inline-size:0;position:relative;display:flex;align-items:center}
-.search-input{inline-size:100%;min-block-size:2.4rem;padding:.45rem .8rem;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:.95rem}
-.control-select{min-block-size:2.4rem;padding:.4rem .65rem;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:.9rem;max-inline-size:100%}
-.view-group{display:inline-flex;border:1px solid var(--border-strong);border-radius:8px;overflow:clip;background:var(--bg)}
-.view-btn{min-block-size:2.35rem;padding:.35rem .75rem;border:0;background:transparent;color:var(--text-muted);font:inherit;font-size:.875rem;font-weight:500;cursor:pointer}
-.view-btn[aria-pressed="true"]{background:var(--accent);color:#fff}
-:root[data-theme="dark"] .view-btn[aria-pressed="true"]{color:#0b1117}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .view-btn[aria-pressed="true"]{color:#0b1117}}
-.chips-row{display:flex;flex-wrap:wrap;flex-wrap:balance;gap:.4rem;align-items:center}
-.chip{display:inline-flex;align-items:center;gap:.3rem;min-block-size:2.1rem;padding:.25rem .7rem;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font:inherit;font-size:.84rem;cursor:pointer;white-space:nowrap}
-.chip:hover{border-color:var(--accent);background:var(--surface-2)}
-.chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text);font-weight:600}
-.chip-count{font-size:.78rem;opacity:.8;font-variant-numeric:tabular-nums}
-.sub-rail{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
-details.all-subs{margin-block-end:1rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.55rem .85rem}
-details.all-subs summary{cursor:pointer;font-size:.9rem;font-weight:600;color:var(--accent);min-block-size:2rem;display:flex;align-items:center;gap:.4rem}
-.all-subs-grid{display:flex;flex-wrap:wrap;gap:.4rem;padding-block-start:.7rem;margin-block-start:.55rem;border-top:1px solid var(--border)}
-.results-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;margin-block-end:.85rem;font-size:.9rem;color:var(--text-muted)}
+.skip-link:focus{position:fixed;inset-block-start:.75rem;inset-inline-start:.75rem;z-index:100;padding:.55rem .9rem;background:var(--surface);color:var(--text);border:2px solid var(--accent);border-radius:var(--radius);font-size:var(--text-sm);font-weight:600;text-decoration:none}
+.shell{max-inline-size:84rem;margin-inline:auto;padding:1.75rem clamp(1rem,3vw,2.5rem) 4rem}
+.masthead{margin-block-end:1.25rem}
+.masthead-top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.75rem 1.5rem;padding-block-end:1rem}
+.masthead h1{margin:0;font-family:var(--font-serif);font-size:clamp(2rem,1.4rem + 2.2vw,3rem);font-weight:700;line-height:1.05;letter-spacing:-0.03em;color:var(--text);text-wrap:balance}
+.top-nav{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.15rem;font-size:var(--text-sm)}
+.nav-link{color:var(--text-muted);text-decoration:none;padding-block:.25rem;transition:color 160ms var(--ease)}
+.nav-link:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.theme-toggle{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .65rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;font-size:var(--text-sm);cursor:pointer;transition:border-color 160ms var(--ease),background-color 160ms var(--ease)}
+.theme-toggle:hover{border-color:var(--border-strong);background:var(--surface-2)}
+.theme-icon{display:inline-flex;align-items:center;inline-size:1em;block-size:1em}
+.theme-state-light{display:none}
+.theme-state-dark{display:inline-flex;align-items:center;gap:.35rem}
+@media (prefers-color-scheme:dark){:root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-state-dark{display:none}:root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-state-light{display:inline-flex;align-items:center;gap:.35rem}}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-state-dark{display:none}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-state-light{display:inline-flex;align-items:center;gap:.35rem}
+.ledger{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem 1.75rem;padding-block:.7rem;border-block:1px solid var(--border);font-size:var(--text-sm);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.ledger-metrics{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem 1.5rem;margin:0}
+.ledger-item{display:inline-flex;align-items:baseline;gap:.35rem}
+.ledger-item dt{order:2;color:var(--text-muted)}
+.ledger-item dd{order:1;margin:0;font-weight:700;color:var(--text)}
+.ledger-note{margin:0;color:var(--text-muted);max-inline-size:65ch}
+.controls{position:sticky;top:0;z-index:20;margin-inline:calc(-1 * clamp(1rem,3vw,2.5rem));padding:.85rem clamp(1rem,3vw,2.5rem) 0;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);margin-block-end:1.15rem}
+.controls-primary{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-block-end:.75rem}
+.search-wrap{flex:1 1 18rem;min-inline-size:0;position:relative;display:flex;align-items:center}
+.search-icon{position:absolute;inset-inline-start:.75rem;inline-size:1rem;block-size:1rem;color:var(--text-muted);pointer-events:none}
+.search-input{inline-size:100%;min-block-size:2.45rem;padding:.45rem .8rem .45rem 2.3rem;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;font-size:var(--text-body);transition:border-color 160ms var(--ease)}
+.search-input::placeholder{color:var(--text-muted)}
+.search-input:focus{border-color:var(--accent)}
+.control-select{min-block-size:2.45rem;padding:.4rem .75rem;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;font-size:var(--text-sm);max-inline-size:100%;cursor:pointer;transition:border-color 160ms var(--ease)}
+.control-select:hover,.control-select:focus{border-color:var(--accent)}
+.view-group{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius);overflow:clip;background:var(--surface)}
+.view-btn{min-block-size:2.35rem;padding:.35rem .8rem;border:0;background:transparent;color:var(--text-muted);font:inherit;font-size:var(--text-sm);font-weight:500;cursor:pointer;transition:background-color 160ms var(--ease),color 160ms var(--ease)}
+.view-btn+.view-btn{border-inline-start:1px solid var(--border)}
+.view-btn:hover{color:var(--text);background:var(--surface-2)}
+.view-btn[aria-pressed="true"]{background:var(--text);color:var(--bg);font-weight:600}
+.controls-secondary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1.5rem}
+.filter-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem 1.15rem}
+.filter-tab{display:inline-flex;align-items:baseline;gap:.3rem;padding:.45rem 0 .6rem;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-muted);font:inherit;font-size:var(--text-sm);font-weight:500;cursor:pointer;white-space:nowrap;transition:color 160ms var(--ease),border-color 160ms var(--ease)}
+.filter-tab:hover{color:var(--text)}
+.filter-tab[aria-pressed="true"]{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}
+.tab-count{color:var(--text-muted);font-weight:400;font-variant-numeric:tabular-nums}
+.sub-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem 1rem;padding-block:.6rem;border-top:1px solid var(--border);font-size:var(--text-sm)}
+.sub-link{display:inline-flex;align-items:baseline;gap:.28rem;padding:.2rem 0;border:0;background:transparent;color:var(--text-muted);font:inherit;font-size:var(--text-sm);cursor:pointer;white-space:nowrap;transition:color 160ms var(--ease)}
+.sub-link:hover{color:var(--accent)}
+.sub-link[aria-pressed="true"]{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
+.sub-count{opacity:.72;font-variant-numeric:tabular-nums}
+.all-subs-toggle{margin-inline-start:auto;padding:.2rem 0;border:0;background:transparent;color:var(--text);font:inherit;font-size:var(--text-sm);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:.3rem;transition:color 160ms var(--ease)}
+.all-subs-toggle:hover{color:var(--accent)}
+.all-subs-panel{margin-block-end:1.25rem;padding:1.1rem 1.25rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius)}
+.all-subs-panel[hidden]{display:none}
+.all-subs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(12.5rem,1fr));gap:.35rem 1rem}
+.all-subs-grid .sub-link{justify-content:space-between;padding:.3rem .4rem;border-radius:4px}
+.all-subs-grid .sub-link:hover{background:var(--surface-2)}
+.results-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;margin-block-end:1rem;font-size:var(--text-sm);color:var(--text-muted)}
 .results-bar p{margin:0;font-variant-numeric:tabular-nums}
-.reset-btn{min-block-size:2.1rem;padding:.25rem .7rem;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font:inherit;font-size:.84rem;cursor:pointer}
-.reset-btn:hover{border-color:var(--accent)}
-.thread-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,19.5rem),1fr));gap:1rem;align-items:stretch}
-.card{position:relative;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:clip;box-shadow:var(--shadow);content-visibility:auto;contain-intrinsic-size:auto 20rem;transition:transform .14s ease,border-color .14s ease,box-shadow .14s ease}
-@supports not (content-visibility:auto){.card{contain:layout style paint}}
+.reset-btn{padding:.25rem .65rem;border-radius:var(--radius);border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font:inherit;font-size:var(--text-sm);cursor:pointer;transition:border-color 160ms var(--ease),color 160ms var(--ease)}
+.reset-btn:hover{border-color:var(--accent);color:var(--accent)}
+.thread-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20.5rem),1fr));gap:1.5rem 1.25rem;align-items:stretch}
+.card{position:relative;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:clip;transition:border-color 180ms var(--ease),background-color 180ms var(--ease)}
+.thread-grid .card:nth-child(n+10){content-visibility:auto;contain-intrinsic-size:auto none auto 22rem}
 .card[hidden]{display:none}
-.card:has(a.card-link:hover){border-color:var(--accent);transform:translateY(-2px);box-shadow:0 6px 20px rgba(15,23,42,.1)}
-.card:has(a.card-link:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
+.card:has(a.card-link:hover){border-color:var(--border-strong)}
+.card:has(a.card-link:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 .card a.card-link{color:inherit;text-decoration:none}
 .card a.card-link:focus-visible{outline:none}
 .card a.card-link::after{content:"";position:absolute;inset:0}
 .card:has(a.card-link) :is(button,a:not(.card-link)){position:relative;z-index:1}
-.card-media{display:block;inline-size:100%;aspect-ratio:16/10;block-size:auto;object-fit:cover;background:var(--surface-2);border-bottom:1px solid var(--border)}
-.card-body{display:flex;flex-direction:column;gap:.55rem;padding:.9rem 1rem;flex:1 1 auto;min-inline-size:0}
-.card-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .55rem;font-size:.8rem;color:var(--text-muted)}
-.sub-tag{padding:.18rem .55rem;min-block-size:1.65rem;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--accent-text);font:inherit;font-size:.78rem;font-weight:600;cursor:pointer}
-.sub-tag:hover{border-color:var(--accent);background:var(--accent-soft)}
-.badge{display:inline-flex;align-items:center;padding:.12rem .45rem;border-radius:6px;background:var(--surface-2);color:var(--text-muted);font-size:.75rem;font-weight:500;font-variant-numeric:tabular-nums}
-.badge-warn{background:var(--warn-bg);color:var(--warn)}
-.badge-recovered{background:var(--recovered-bg);color:var(--recovered)}
-.card-title{margin:0;font-size:1.02rem;line-height:1.35;font-weight:650;overflow-wrap:anywhere;text-wrap:pretty}
+.card-media-wrap{overflow:clip;background:var(--surface-2);border-bottom:1px solid var(--border);aspect-ratio:16/10}
+.card-media{display:block;inline-size:100%;block-size:100%;object-fit:cover;transition:transform 220ms var(--ease)}
+.card:has(a.card-link:hover) .card-media{transform:scale(1.025)}
+.card-body{display:flex;flex-direction:column;gap:.55rem;padding:1rem 1.1rem 1.05rem;flex:1 1 auto;min-inline-size:0}
+.card-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;font-size:var(--text-sm);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.sub-tag{padding:0;border:0;background:transparent;color:var(--accent-text);font:inherit;font-size:var(--text-sm);font-weight:600;cursor:pointer;transition:color 160ms var(--ease)}
+.sub-tag:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.meta-sep{opacity:.45;user-select:none}
+.meta-recovered{color:var(--recovered);font-weight:500}
+.meta-warn{color:var(--warn);font-weight:500}
+.card-title{margin:0;font-family:var(--font-serif);font-size:var(--text-heading);line-height:1.3;font-weight:600;color:var(--text);overflow-wrap:anywhere;text-wrap:pretty;transition:color 160ms var(--ease)}
 .card:has(a.card-link:hover) .card-title{color:var(--accent)}
-.card-excerpt{margin:0;font-size:.88rem;line-height:1.45;color:var(--text-muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;line-clamp:3;overflow:clip;overflow-wrap:anywhere}
-.card-footer{margin-block-start:auto;padding-block-start:.45rem;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem;font-size:.8rem;color:var(--text-muted);font-variant-numeric:tabular-nums}
-.saved-link{display:inline-flex;align-items:center;padding:.15rem .5rem;border-radius:6px;background:var(--accent-soft);color:var(--accent-text);font-size:.78rem;font-weight:600;text-decoration:none}
-.saved-link:hover{text-decoration:underline}
-.thread-grid.view-list{grid-template-columns:1fr;gap:.55rem}
-.thread-grid.view-list .card{contain-intrinsic-size:auto 6rem}
-.thread-grid.view-list .card:has(> img.card-media){display:grid;grid-template-columns:5.5rem 1fr;align-items:center}
-.thread-grid.view-list .card-media{inline-size:5.5rem;aspect-ratio:1;border-bottom:0;border-radius:8px;margin:.65rem 0 .65rem .75rem}
-.thread-grid.view-list .card-body{padding:.7rem .95rem;gap:.35rem}
+.card-excerpt{margin:0;font-size:var(--text-body);line-height:1.55;color:var(--text-muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;line-clamp:3;overflow:clip;overflow-wrap:anywhere;max-inline-size:65ch}
+.card-footer{margin-block-start:auto;padding-block-start:.65rem;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .75rem;font-size:var(--text-sm);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.saved-link{color:var(--accent-text);font-size:var(--text-sm);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.saved-link:hover{color:var(--accent)}
+.thread-grid.view-list{grid-template-columns:1fr;gap:0;border-top:1px solid var(--border)}
+.thread-grid.view-list .card{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;padding-inline:.35rem}
+.thread-grid.view-list .card:nth-child(n+10){content-visibility:visible}
+.thread-grid.view-list .card:nth-child(n+16){content-visibility:auto;contain-intrinsic-size:auto none auto 5.5rem}
+.thread-grid.view-list .card:has(a.card-link:hover){background:var(--surface)}
+.thread-grid.view-list .card:has(> .card-media-wrap){display:grid;grid-template-columns:5.25rem 1fr;align-items:center;gap:0 1rem}
+.thread-grid.view-list .card-media-wrap{inline-size:5.25rem;aspect-ratio:4/3;border-bottom:0;border-radius:4px;margin-block:.75rem}
+.thread-grid.view-list .card-body{padding:.85rem .25rem;gap:.3rem}
 .thread-grid.view-list .card-excerpt{display:none}
 .thread-grid.view-list .card-footer{border-top:0;padding-block-start:0}
-.empty-state{text-align:center;padding:3rem 1rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-muted)}
+.empty-state{text-align:center;padding:3.5rem 1.5rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-muted)}
+.empty-state p{margin:0 0 1rem;font-size:var(--text-heading);font-family:var(--font-serif);color:var(--text)}
 .empty-state[hidden]{display:none}
-.site-footer{margin-block-start:2.5rem;padding-block-start:1.25rem;border-top:1px solid var(--border);color:var(--text-muted);font-size:.85rem;display:flex;flex-wrap:wrap;justify-content:space-between;gap:.75rem}
-:where(a,button,input,select,summary):focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-@media (pointer:coarse){.chip,.sub-tag,.util-link,.btn-toggle,.reset-btn,.view-btn{min-block-size:2.75rem}}
-@media (prefers-reduced-motion:reduce){.card{transition:none}.card:has(a.card-link:hover){transform:none}}
-@media (forced-colors:active){.card,.controls,.stat-card,details.all-subs,.chip,.sub-tag{border:1px solid CanvasText}.chip[aria-pressed="true"],.view-btn[aria-pressed="true"]{outline:2px solid Highlight}}
-@media print{.controls,.top-actions,details.all-subs,.results-bar{display:none!important}.card{break-inside:avoid;box-shadow:none}}"""
+.site-footer{margin-block-start:3rem;padding-block-start:1.25rem;border-top:1px solid var(--border);color:var(--text-muted);font-size:var(--text-sm);display:flex;flex-wrap:wrap;justify-content:space-between;gap:.75rem;font-variant-numeric:tabular-nums}
+:where(a,button,input,select,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:44rem){.controls{position:static;margin-inline:0;padding-inline:0;background:transparent;backdrop-filter:none}.all-subs-toggle{margin-inline-start:0}}
+@media (pointer:coarse){.filter-tab,.sub-link,.nav-link,.theme-toggle,.reset-btn,.view-btn,.all-subs-toggle{min-block-size:2.75rem}}
+@media (prefers-reduced-motion:reduce){.card,.card-media,.card-title,.filter-tab,.sub-link,.nav-link,.theme-toggle,.view-btn,.search-input,.control-select,.reset-btn{transition:none}.card:has(a.card-link:hover) .card-media{transform:none}}
+@media (forced-colors:active){.card,.controls,.all-subs-panel,.theme-toggle,.view-group{border:1px solid CanvasText}.filter-tab[aria-pressed="true"],.view-btn[aria-pressed="true"]{outline:2px solid Highlight}}
+@media print{.controls,.top-nav,.all-subs-panel,.results-bar{display:none!important}.card{break-inside:avoid}}"""
 
 DASHBOARD_JS = """(() => {
-  const root = document.documentElement;
   const grid = document.getElementById("thread-grid");
   if (!grid) return;
   const cards = Array.from(grid.querySelectorAll(".card"));
@@ -531,14 +560,17 @@ DASHBOARD_JS = """(() => {
   const subSelect = document.getElementById("sub-select");
   const sortSelect = document.getElementById("sort-select");
   const statusEl = document.getElementById("results-status");
+  const sortAnnounceEl = document.getElementById("sort-status");
   const resetBtn = document.getElementById("reset-filters");
   const emptyEl = document.getElementById("empty-state");
   const emptyResetBtn = document.getElementById("empty-reset");
   const typeBtns = Array.from(document.querySelectorAll("[data-type-filter]"));
   const viewBtns = Array.from(document.querySelectorAll("[data-view-mode]"));
   const subChips = Array.from(document.querySelectorAll("[data-sub-filter]"));
-  const allSubsDetails = document.getElementById("all-subs-details");
+  const allSubsToggle = document.getElementById("all-subs-toggle");
+  const allSubsPanel = document.getElementById("all-subs-panel");
   const themeBtn = document.getElementById("theme-toggle");
+  const colorMeta = document.querySelector('meta[name="color-scheme"]');
 
   let activeType = "all";
   let activeSub = "all";
@@ -549,27 +581,40 @@ DASHBOARD_JS = """(() => {
   function safeSet(key, val) {
     try { localStorage.setItem(key, val); } catch (e) {}
   }
-
-  function applyTheme(mode) {
-    if (mode === "dark" || mode === "light") {
-      root.setAttribute("data-theme", mode);
-    } else {
-      root.removeAttribute("data-theme");
-      mode = "auto";
-    }
-    if (themeBtn) {
-      const labels = {auto: "Theme: Auto", light: "Theme: Light", dark: "Theme: Dark"};
-      themeBtn.textContent = labels[mode] || "Theme: Auto";
-    }
-    safeSet("reddit-archive-theme", mode);
+  function safeRemove(key) {
+    try { localStorage.removeItem(key); } catch (e) {}
   }
 
-  if (themeBtn) {
-    applyTheme(safeGet("reddit-archive-theme") || "auto");
+  function applyColorScheme(val) {
+    if (!colorMeta) return;
+    colorMeta.content = (val === "light" || val === "dark") ? val : "light dark";
+  }
+
+  if (themeBtn && colorMeta) {
     themeBtn.addEventListener("click", () => {
-      const cur = root.getAttribute("data-theme") || "auto";
-      const next = cur === "auto" ? "dark" : cur === "dark" ? "light" : "auto";
-      applyTheme(next);
+      const stored = safeGet("color-scheme");
+      const sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const sysScheme = sysDark ? "dark" : "light";
+      const rendered = (stored === "light" || stored === "dark") ? stored : sysScheme;
+      const target = rendered === "dark" ? "light" : "dark";
+      if (target !== sysScheme) {
+        safeSet("color-scheme", target);
+        applyColorScheme(target);
+      } else {
+        safeRemove("color-scheme");
+        applyColorScheme("light dark");
+      }
+    });
+    window.addEventListener("storage", (e) => {
+      if (e.key === "color-scheme") applyColorScheme(e.newValue);
+    });
+  }
+
+  if (allSubsToggle && allSubsPanel) {
+    allSubsToggle.addEventListener("click", () => {
+      const nextOpen = allSubsPanel.hidden;
+      allSubsPanel.hidden = !nextOpen;
+      allSubsToggle.setAttribute("aria-expanded", String(nextOpen));
     });
   }
 
@@ -597,10 +642,19 @@ DASHBOARD_JS = """(() => {
     });
   }
 
+  function reorderNodes(container, orderedNodes) {
+    const move = Object.hasOwn(Element.prototype, "moveBefore")
+      ? (node) => container.moveBefore(node, null)
+      : (node) => container.append(node);
+    for (const node of orderedNodes) move(node);
+  }
+
   function sortCards(mode) {
     const sorted = cards.slice().sort((a, b) => {
       const da = parseFloat(a.dataset.date || "-1");
       const db = parseFloat(b.dataset.date || "-1");
+      const aa = parseFloat(a.dataset.added || "-1");
+      const ab = parseFloat(b.dataset.added || "-1");
       const ca = parseInt(a.dataset.comments || "0", 10);
       const cb = parseInt(b.dataset.comments || "0", 10);
       const sa = a.dataset.sub || "";
@@ -611,6 +665,14 @@ DASHBOARD_JS = """(() => {
         if ((da < 0) !== (db < 0)) return da < 0 ? 1 : -1;
         return da - db || ta.localeCompare(tb);
       }
+      if (mode === "added-newest") {
+        if ((aa < 0) !== (ab < 0)) return aa < 0 ? 1 : -1;
+        return ab - aa || db - da || ta.localeCompare(tb);
+      }
+      if (mode === "added-oldest") {
+        if ((aa < 0) !== (ab < 0)) return aa < 0 ? 1 : -1;
+        return aa - ab || da - db || ta.localeCompare(tb);
+      }
       if (mode === "comments") {
         return cb - ca || db - da || ta.localeCompare(tb);
       }
@@ -620,13 +682,23 @@ DASHBOARD_JS = """(() => {
       if (mode === "title") {
         return ta.localeCompare(tb) || db - da;
       }
-      // newest
       if ((da < 0) !== (db < 0)) return da < 0 ? 1 : -1;
       return db - da || ta.localeCompare(tb);
     });
-    const frag = document.createDocumentFragment();
-    sorted.forEach((card) => frag.appendChild(card));
-    grid.appendChild(frag);
+    const showAdded = mode === "added-newest" || mode === "added-oldest";
+    sorted.forEach((card) => {
+      const dateEl = card.querySelector(".card-date");
+      if (dateEl) {
+        const nextText = showAdded ? dateEl.dataset.addedText : dateEl.dataset.postedText;
+        if (nextText) dateEl.textContent = nextText;
+      }
+    });
+    reorderNodes(grid, sorted);
+    if (sortAnnounceEl && sortSelect) {
+      const opt = sortSelect.options[sortSelect.selectedIndex];
+      const label = opt ? opt.textContent : mode;
+      sortAnnounceEl.textContent = "Sorted by " + label + ", " + sorted.length + " threads";
+    }
   }
 
   let statusTimer = null;
@@ -670,7 +742,25 @@ DASHBOARD_JS = """(() => {
     updateResults();
   }
 
-  if (searchInput) searchInput.addEventListener("input", updateResults);
+  if (searchInput) {
+    searchInput.addEventListener("input", updateResults);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+          e.preventDefault();
+          searchInput.focus();
+        }
+      } else if (e.key === "Escape" && document.activeElement === searchInput) {
+        if (searchInput.value) {
+          searchInput.value = "";
+          updateResults();
+        } else {
+          searchInput.blur();
+        }
+      }
+    });
+  }
   if (subSelect) {
     subSelect.addEventListener("change", () => {
       activeSub = subSelect.value || "all";
@@ -698,8 +788,9 @@ DASHBOARD_JS = """(() => {
     activeSub = (activeSub === chosen && chosen !== "all" && btn.classList.contains("sub-tag")) ? "all" : chosen;
     syncSubUI();
     updateResults();
-    if (allSubsDetails && allSubsDetails.contains(btn)) {
-      allSubsDetails.open = false;
+    if (allSubsPanel && allSubsPanel.contains(btn)) {
+      allSubsPanel.hidden = true;
+      if (allSubsToggle) allSubsToggle.setAttribute("aria-expanded", "false");
     }
   });
   if (resetBtn) resetBtn.addEventListener("click", resetAll);
@@ -2171,6 +2262,8 @@ def dashboard_page(title, content):
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="color-scheme" content="light dark">'
+        '<script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark")document.querySelector(\'meta[name="color-scheme"]\').content=s;}catch(e){}</script>'
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
         "style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:; media-src 'self' file:\">"
         f"<title>{esc(title)}</title><style>{DASHBOARD_CSS}</style></head>"
@@ -2183,6 +2276,12 @@ def date_text(stamp):
     if stamp is None:
         return ""
     return datetime.fromtimestamp(float(stamp), timezone.utc).strftime("%Y-%m-%d")
+
+
+def datetime_text(stamp):
+    if stamp is None:
+        return ""
+    return datetime.fromtimestamp(float(stamp), timezone.utc).strftime("%Y-%m-%d %H:%M")
 
 
 def parse_time(value):
@@ -3592,6 +3691,8 @@ def undelete_posts(
             snap = json.loads(json.dumps(existing))
         else:
             sub = row["sub"] or "Unknown"
+            now_ts = time.time()
+            added_ts = item.get("added") if isinstance(item.get("added"), (int, float)) else now_ts
             snap = {
                 "id": pid,
                 "title": "",
@@ -3599,7 +3700,8 @@ def undelete_posts(
                 "author": "",
                 "sub": sub,
                 "created": None,
-                "captured": time.time(),
+                "captured": now_ts,
+                "added": added_ts,
                 "source": "undelete",
                 "complete": False,
                 "own_post": bool((catalog.get("own") or {}).get(pid, {}).get("post")),
@@ -3850,7 +3952,7 @@ def open_tables(source):
     yield [(base, lambda path=path: path.open("rb")) for base, path in entries]
 
 
-def remember_thread(catalog, pid, sub, label, permalink):
+def remember_thread(catalog, pid, sub, label, permalink, *, added=None):
     item = catalog["threads"].setdefault(
         pid,
         {
@@ -3860,6 +3962,7 @@ def remember_thread(catalog, pid, sub, label, permalink):
             "sub": sub or "Unknown",
             "label": label or "",
             "permalink": permalink,
+            "added": float(added) if added is not None else time.time(),
         },
     )
     if item.get("sub") in {None, "", "Unknown"} and sub and sub != "Unknown":
@@ -3893,6 +3996,8 @@ def inventory(root, source, *, allow_missing=False):
     rejected = []
     own_posts = []
     own_comments = []
+    import_base = time.time()
+    import_idx = 0
     with open_tables(source) as tables:
         names = [name for name, _ in tables]
         if not any(name in SAVED_KINDS for name in names):
@@ -3915,7 +4020,8 @@ def inventory(root, source, *, allow_missing=False):
                             rejected.append([name, rows.line_num, column(row, "id"), column(row, "permalink"), str(error)])
                             continue
                         link = thread_permalink(sub, pid, label)
-                        item = remember_thread(catalog, pid, sub, label, link)
+                        item = remember_thread(catalog, pid, sub, label, link, added=import_base - import_idx * 0.001)
+                        import_idx += 1
                         if cid:
                             if cid not in item["comments"]:
                                 item["comments"].append(cid)
@@ -4143,6 +4249,8 @@ def rebuild_from_pages(root, catalog):
             permalink = item.get("permalink") or existing_permalink or thread_permalink(sub, pid, "")
         outbound = external_link(capture.get("url") or "", permalink)
         images = normalize_image_entries(capture.get("images") or (existing or {}).get("images") or [], outbound)
+        captured_at = (existing or {}).get("captured") or raw_path.stat().st_mtime
+        added_at = item.get("added") if isinstance(item.get("added"), (int, float)) else ((existing or {}).get("added") or captured_at)
         snap = {
             "id": pid,
             "title": capture.get("title") or (existing or {}).get("title") or item.get("label") or f"Thread {pid}",
@@ -4150,7 +4258,8 @@ def rebuild_from_pages(root, catalog):
             "author": capture.get("author") or "",
             "sub": sub,
             "created": capture.get("created"),
-            "captured": (existing or {}).get("captured") or raw_path.stat().st_mtime,
+            "captured": captured_at,
+            "added": added_at,
             "source": "browser",
             "complete": True,
             "own_post": bool((catalog.get("own") or {}).get(pid, {}).get("post")),
@@ -5683,43 +5792,60 @@ def _render_dashboard_card(card):
     target = card["target"]
     date_str = card["date_str"]
     date_num = f'{card["created"]:.0f}' if card["created"] is not None else "-1"
+    added_num = f'{card["added"]:.3f}' if card.get("added") is not None else "-1"
+    added_str = card.get("added_str") or ""
+    added_full = card.get("added_full") or ""
+    added_label = f"Added {added_str}" if added_str else date_str
+    tip_bits = [f"Posted {date_str} UTC" if card["created"] is not None else f"Post date: {date_str}"]
+    if added_full:
+        tip_bits.append(f"Added {added_full} UTC")
     comments_n = card["comment_count"]
     media_n = card["media_count"]
     saved_n = len(card["saved_links"])
     has_body = "1" if card["body_snippet"] else "0"
     is_recovered = "1" if card["recovered_label"] else "0"
     parts = [
-        f'<article class="card" data-sub="{esc(sub_key)}" data-date="{date_num}" '
+        f'<article class="card" data-sub="{esc(sub_key)}" data-date="{date_num}" data-added="{added_num}" '
         f'data-comments="{comments_n}" data-media="{media_n}" data-saved-comments="{saved_n}" '
         f'data-has-body="{has_body}" data-recovered="{is_recovered}" '
         f'data-title="{esc(title.lower())}" data-search="{esc(card["search_blob"])}">'
     ]
     if card["thumb_rel"]:
         parts.append(
+            f'<div class="card-media-wrap">'
             f'<img class="card-media" src="{esc(card["thumb_rel"])}" alt="" loading="lazy" decoding="async">'
+            f'</div>'
         )
     parts.append('<div class="card-body"><div class="card-meta">')
     parts.append(f'<button type="button" class="sub-tag" data-sub-filter="{esc(sub_key)}">r/{esc(sub)}</button>')
-    parts.append(f'<span>{esc(date_str)}</span>')
+    parts.append('<span class="meta-sep" aria-hidden="true">·</span>')
+    parts.append(
+        f'<span class="card-date" data-posted-text="{esc(date_str)}" '
+        f'data-added-text="{esc(added_label)}" title="{esc(" · ".join(tip_bits))}">{esc(date_str)}</span>'
+    )
+    meta_notes = []
     if card.get("has_video"):
-        parts.append('<span class="badge">Video</span>')
+        meta_notes.append('<span>Video</span>')
     if media_n == 1 and not card.get("has_video"):
-        parts.append('<span class="badge">1 image</span>')
+        meta_notes.append('<span>1 image</span>')
     elif media_n > 1 or (media_n == 1 and card.get("has_video") and card.get("image_count", media_n) > 1):
         img_n = card.get("image_count", media_n)
         if img_n > 1:
-            parts.append(f'<span class="badge">{img_n} images</span>')
+            meta_notes.append(f'<span>{img_n} images</span>')
     if card["capped"]:
-        parts.append('<span class="badge badge-warn">Capped</span>')
+        meta_notes.append('<span class="meta-warn">Capped</span>')
     elif card["export_only"]:
-        parts.append('<span class="badge badge-warn">Export only</span>')
+        meta_notes.append('<span class="meta-warn">Export only</span>')
     if card["recovered_label"]:
-        parts.append(
-            f'<span class="badge badge-recovered" title="{esc(card["recovered_title"])}">'
+        meta_notes.append(
+            f'<span class="meta-recovered" title="{esc(card["recovered_title"])}">'
             f'{esc(card["recovered_label"])}</span>'
         )
     if card["issue"]:
-        parts.append(f'<span class="badge badge-warn">{esc(card["issue"])}</span>')
+        meta_notes.append(f'<span class="meta-warn">{esc(card["issue"])}</span>')
+    for note in meta_notes:
+        parts.append('<span class="meta-sep" aria-hidden="true">·</span>')
+        parts.append(note)
     parts.append("</div>")
     parts.append(f'<h2 class="card-title"><a class="card-link" href="{esc(target)}">{esc(title)}</a></h2>')
     if card["body_snippet"] and not card["thumb_rel"]:
@@ -5749,38 +5875,48 @@ def _build_dashboard(cards_data, *, posts, saved_comments, browser_n, export_n, 
         bucket[1] += 1
 
     alpha_subs = sorted(sub_map.items(), key=lambda kv: kv[0])
-    top_subs = sorted(sub_map.items(), key=lambda kv: (-kv[1][1], kv[0]))[:10]
+    top_subs = sorted(sub_map.items(), key=lambda kv: (-kv[1][1], kv[0]))[:8]
     ordered_cards = sorted(
         cards_data,
         key=lambda c: (c["created"] is None, -(c["created"] if c["created"] is not None else 0), c["title"].lower(), c["pid"]),
     )
 
+    moon_svg = '<svg class="theme-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 9.8A5.7 5.7 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3Z"/></svg>'
+    sun_svg = '<svg class="theme-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>'
+    search_svg = '<svg class="search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="m10.7 10.7 3.3 3.3" stroke-linecap="round"/></svg>'
+
     parts = [
         '<div class="shell">',
-        '<header class="topbar">',
-        '<div class="title-group">',
+        '<header class="masthead">',
+        '<div class="masthead-top">',
         "<h1>Saved Reddit Archive</h1>",
-        f'<p class="subtitle">{esc(summary)}</p>',
+        '<nav class="top-nav" aria-label="Archive utilities">',
+        f'<a class="nav-link" href="queue.html">Queue ({queue_n})</a>',
+        '<a class="nav-link" href="unresolved.csv">Unresolved CSV</a>',
+        '<a class="nav-link" href="unrecognized.csv">Unrecognized CSV</a>',
+        '<button type="button" id="theme-toggle" class="theme-toggle">'
+        f'<span class="theme-state-dark">{moon_svg}<span>Dark mode</span></span>'
+        f'<span class="theme-state-light">{sun_svg}<span>Light mode</span></span>'
+        "</button>",
+        "</nav>",
         "</div>",
-        '<div class="top-actions">',
-        f'<a class="util-link" href="queue.html">Queue ({queue_n})</a>',
-        '<a class="util-link" href="unresolved.csv">Unresolved CSV</a>',
-        '<a class="util-link" href="unrecognized.csv">Unrecognized CSV</a>',
-        '<button type="button" id="theme-toggle" class="btn-toggle">Theme: Auto</button>',
+        '<div class="ledger">',
+        '<dl class="ledger-metrics" aria-label="Archive totals">',
+        f'<div class="ledger-item"><dt>threads</dt><dd>{len(cards_data)}</dd></div>',
+        f'<div class="ledger-item"><dt>subreddits</dt><dd>{len(sub_map)}</dd></div>',
+        f'<div class="ledger-item"><dt>with media</dt><dd>{media_threads}</dd></div>',
+        f'<div class="ledger-item"><dt>local text</dt><dd>{covered}/{total}</dd></div>',
+        "</dl>",
+        f'<p class="ledger-note">{posts} saved {"post" if posts == 1 else "posts"}, {saved_comments} saved {"comment" if saved_comments == 1 else "comments"}</p>',
         "</div>",
         "</header>",
-        '<section class="stats-grid" aria-label="Archive summary">',
-        f'<div class="stat-card"><div class="stat-value">{len(cards_data)}</div><div class="stat-label">Saved threads</div></div>',
-        f'<div class="stat-card"><div class="stat-value">{len(sub_map)}</div><div class="stat-label">Subreddits</div></div>',
-        f'<div class="stat-card"><div class="stat-value">{media_threads}</div><div class="stat-label">Threads with images</div></div>',
-        f'<div class="stat-card"><div class="stat-value">{covered}/{total}</div><div class="stat-label">Saves with local text</div></div>',
-        "</section>",
         '<main id="main-content" tabindex="-1">',
         '<search class="controls" aria-label="Filter saved threads">',
-        '<div class="controls-row">',
+        '<div class="controls-primary">',
         '<div class="search-wrap">',
         '<label for="search-input" class="visually-hidden">Search saved threads</label>',
-        '<input type="search" id="search-input" class="search-input" placeholder="Search titles, r/subreddits, authors, text, or IDs…">',
+        search_svg,
+        '<input type="search" id="search-input" class="search-input" placeholder="Search titles, r/subreddits, authors, text, or IDs (press /)">',
         "</div>",
         '<label for="sub-select" class="visually-hidden">Filter by subreddit</label>',
         '<select id="sub-select" class="control-select">',
@@ -5794,55 +5930,62 @@ def _build_dashboard(cards_data, *, posts, saved_comments, browser_n, export_n, 
         '<select id="sort-select" class="control-select">',
         '<option value="newest">Newest first</option>',
         '<option value="oldest">Oldest first</option>',
+        '<option value="added-newest">Date added (newest)</option>',
+        '<option value="added-oldest">Date added (oldest)</option>',
         '<option value="comments">Most comments</option>',
-        '<option value="sub">Subreddit (A–Z)</option>',
-        '<option value="title">Title (A–Z)</option>',
+        '<option value="sub">Subreddit (A-Z)</option>',
+        '<option value="title">Title (A-Z)</option>',
         "</select>",
         '<div class="view-group" role="group" aria-label="View layout">',
-        '<button type="button" class="view-btn" data-view-mode="grid" aria-pressed="true">Cards</button>',
-        '<button type="button" class="view-btn" data-view-mode="list" aria-pressed="false">Compact</button>',
+        '<button type="button" class="view-btn" data-view-mode="grid" aria-pressed="true">Grid</button>',
+        '<button type="button" class="view-btn" data-view-mode="list" aria-pressed="false">List</button>',
         "</div>",
         "</div>",
-        '<div class="chips-row">',
-        '<button type="button" class="chip" data-type-filter="all" aria-pressed="true">All</button>',
-        f'<button type="button" class="chip" data-type-filter="media" aria-pressed="false">With images <span class="chip-count">{media_threads}</span></button>',
-        f'<button type="button" class="chip" data-type-filter="text" aria-pressed="false">Text posts</button>',
-        f'<button type="button" class="chip" data-type-filter="saved" aria-pressed="false">Saved comments <span class="chip-count">{saved_comments}</span></button>',
+        '<div class="controls-secondary">',
+        '<div class="filter-tabs" role="group" aria-label="Filter by content type">',
+        '<button type="button" class="filter-tab" data-type-filter="all" aria-pressed="true">All</button>',
+        f'<button type="button" class="filter-tab" data-type-filter="media" aria-pressed="false">With images <span class="tab-count">{media_threads}</span></button>',
+        '<button type="button" class="filter-tab" data-type-filter="text" aria-pressed="false">Text posts</button>',
+        f'<button type="button" class="filter-tab" data-type-filter="saved" aria-pressed="false">Saved comments <span class="tab-count">{saved_comments}</span></button>',
         *(
             [
-                f'<button type="button" class="chip" data-type-filter="recovered" aria-pressed="false">'
-                f'Recovered <span class="chip-count">{recovered_n}</span></button>'
+                f'<button type="button" class="filter-tab" data-type-filter="recovered" aria-pressed="false">'
+                f'Recovered <span class="tab-count">{recovered_n}</span></button>'
             ]
             if recovered_n > 0
             else []
         ),
         "</div>",
+        "</div>",
     ])
     if len(top_subs) > 1:
-        parts.append('<div class="sub-rail" aria-label="Top subreddits">')
-        parts.append('<button type="button" class="chip" data-sub-filter="all" aria-pressed="true">All subreddits</button>')
+        parts.append('<div class="sub-bar" aria-label="Top subreddits">')
+        parts.append('<button type="button" class="sub-link" data-sub-filter="all" aria-pressed="true">All</button>')
         for sub_key, (sub_name, count) in top_subs:
             parts.append(
-                f'<button type="button" class="chip" data-sub-filter="{esc(sub_key)}" aria-pressed="false">'
-                f'r/{esc(sub_name)} <span class="chip-count">{count}</span></button>'
+                f'<button type="button" class="sub-link" data-sub-filter="{esc(sub_key)}" aria-pressed="false">'
+                f'r/{esc(sub_name)} <span class="sub-count">{count}</span></button>'
+            )
+        if len(alpha_subs) > len(top_subs):
+            parts.append(
+                f'<button type="button" id="all-subs-toggle" class="all-subs-toggle" '
+                f'aria-expanded="false" aria-controls="all-subs-panel">All {len(alpha_subs)} subreddits</button>'
             )
         parts.append("</div>")
     parts.append("</search>")
-    if len(alpha_subs) > 1:
-        parts.append(
-            f'<details id="all-subs-details" class="all-subs">'
-            f'<summary>Browse all {len(alpha_subs)} subreddits</summary>'
-            '<nav class="all-subs-grid" aria-label="All subreddits">'
-        )
+    if len(alpha_subs) > len(top_subs):
+        parts.append('<section id="all-subs-panel" class="all-subs-panel" aria-label="All subreddits" hidden>')
+        parts.append('<nav class="all-subs-grid" aria-label="Subreddit directory">')
         for sub_key, (sub_name, count) in alpha_subs:
             parts.append(
-                f'<button type="button" class="chip" data-sub-filter="{esc(sub_key)}" aria-pressed="false">'
-                f'r/{esc(sub_name)} <span class="chip-count">{count}</span></button>'
+                f'<button type="button" class="sub-link" data-sub-filter="{esc(sub_key)}" aria-pressed="false">'
+                f'<span>r/{esc(sub_name)}</span><span class="sub-count">{count}</span></button>'
             )
-        parts.append("</nav></details>")
+        parts.append("</nav></section>")
     parts.extend([
         '<div class="results-bar">',
         f'<p id="results-status" aria-live="polite">Showing {len(cards_data)} of {len(cards_data)} {"thread" if len(cards_data) == 1 else "threads"}</p>',
+        '<p id="sort-status" role="status" class="visually-hidden"></p>',
         '<button type="button" id="reset-filters" class="reset-btn" hidden>Reset filters</button>',
         "</div>",
     ])
@@ -5955,6 +6098,16 @@ def render(root, catalog, errors, *, rewrite_threads=True):
                     reason = "saved comment absent from thread"
                 unresolved.append(["comment", cid, pid, online, reason])
         search_blob = _one_line(f"{title} r/{sub} {author} {pid} {recovered_label} {raw_body[:400]}").lower()
+        added = item.get("added")
+        if not isinstance(added, (int, float)):
+            added = (snap or {}).get("added")
+        if not isinstance(added, (int, float)):
+            added = (snap or {}).get("captured")
+        if not isinstance(added, (int, float)):
+            rec_meta = (snap or {}).get("recovered")
+            if isinstance(rec_meta, dict) and isinstance(rec_meta.get("at"), (int, float)):
+                added = rec_meta["at"]
+        added_val = float(added) if isinstance(added, (int, float)) else None
         cards_data.append(
             {
                 "pid": pid,
@@ -5964,6 +6117,9 @@ def render(root, catalog, errors, *, rewrite_threads=True):
                 "target": target,
                 "created": float(created) if created is not None else None,
                 "date_str": date_str,
+                "added": added_val,
+                "added_str": date_text(added_val),
+                "added_full": datetime_text(added_val),
                 "author": author,
                 "comment_count": comment_count,
                 "media_count": media_count,
@@ -6191,6 +6347,9 @@ def save_capture(root, catalog, row, capture, loaded, errors, *, fetcher=None, c
     permalink = item.get("permalink") or row.get("permalink")
     outbound = external_link(capture.get("url") or "", permalink)
     images = normalize_image_entries(capture.get("images") or [], outbound)
+    old = load_snapshot(root, pid)
+    now_ts = time.time()
+    added_at = item.get("added") if isinstance(item.get("added"), (int, float)) else ((old or {}).get("added") or (old or {}).get("captured") or now_ts)
     snap = {
         "id": pid,
         "title": capture.get("title") or item.get("label") or f"Thread {pid}",
@@ -6198,7 +6357,8 @@ def save_capture(root, catalog, row, capture, loaded, errors, *, fetcher=None, c
         "author": capture.get("author") or "",
         "sub": sub,
         "created": capture.get("created"),
-        "captured": time.time(),
+        "captured": now_ts,
+        "added": added_at,
         "source": "browser",
         "complete": True,
         "own_post": bool((catalog.get("own") or {}).get(pid, {}).get("post")),
@@ -6212,7 +6372,6 @@ def save_capture(root, catalog, row, capture, loaded, errors, *, fetcher=None, c
         "capped": bool(capture.get("capped")),
     }
     snap = merge_own_comments(snap, (catalog.get("own") or {}).get(pid), pid)
-    old = load_snapshot(root, pid)
     if old:
         snap = _preserve_recovered_fields(snap, old)
         old_sub = old.get("sub") or ""
@@ -6416,14 +6575,15 @@ def apply_saved_items(root, catalog, errors, parsed_items, *, ensure_file=False)
     added_posts = 0
     added_comments = 0
     errors_changed = False
-    for parsed in parsed_items:
+    base_added = time.time()
+    for idx, parsed in enumerate(parsed_items):
         pid = parsed["pid"]
         cid = parsed["cid"]
         sub = parsed["sub"]
         label = parsed["label"]
         slug = parsed.get("slug") if "slug" in parsed else ("" if parsed["kind"] == "comment" else label)
         link = thread_permalink(sub, pid, "" if parsed["kind"] == "comment" else slug)
-        item = remember_thread(catalog, pid, sub, label, link)
+        item = remember_thread(catalog, pid, sub, label, link, added=base_added - idx * 0.001)
         if errors.get(pid) == "not found":
             errors.pop(pid, None)
             errors_changed = True
@@ -7625,7 +7785,7 @@ def build_parser():
         type=Path,
         help="optional alternative: path to a Reddit export ZIP or folder containing saved CSVs (useful for large save lists >1,000 items)",
     )
-    parser.add_argument("--out", type=Path, default=Path.home() / "Desktop" / "Reddit Archive")
+    parser.add_argument("--out", type=Path, default=Path.home() / "Downloads" / "Reddit Archive")
     parser.add_argument("--browse", action="store_true", help="open each remaining thread in a visible Firefox window (scrapes /saved/ first on a brand-new archive)")
     parser.add_argument("--scrape-saved", action="store_true", help="scrape your full Reddit /saved/ page in Firefox and record saved posts/comments in inventory.json")
     parser.add_argument("--check-saved", action="store_true", help="incrementally check your Reddit /saved/ tab in Firefox for new saves and add them to inventory.json")
