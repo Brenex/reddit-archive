@@ -20,7 +20,7 @@ limit, or to include your own posts.csv and comments.csv offline.
   python3 reddit_archive.py --fetch-media
   python3 reddit_archive.py --undelete
   python3 reddit_archive.py --rebuild
-  python3 reddit_archive.py ~/Downloads/reddit-export.zip
+  python3 reddit_archive.py /path/to/reddit-export.zip
 
 --scrape-saved opens your Reddit /user/<username>/saved/ page (default: brenex)
 in a persistent Firefox window, waits if you need to log in or pass a check,
@@ -62,7 +62,7 @@ content (or recovered via --undelete). Combine with --browse to unsave each
 thread right after archiving it, or run standalone to unsave previously backed-up
 items from /user/<username>/saved/. Use --unsave --dry-run to preview targets.
 
-Default output is ~/Downloads/Reddit Archive. Dates written into the archive are UTC.
+Default output is the directory containing reddit_archive.py (override with --out). Dates written into the archive are UTC.
 """
 from __future__ import annotations
 
@@ -216,6 +216,7 @@ DEFAULT_MAX_EXPANSIONS = 40
 MAX_EXPANSIONS_CAP = 200
 POLL_SECONDS = 5
 INDEX_RENDER_INTERVAL = 10
+DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_SAVED_USER = "brenex"
 SAVED_KNOWN_STREAK = 10
 MAX_SAVED_PAGES = 250
@@ -7743,8 +7744,8 @@ def open_firefox(profile):
     except ImportError as error:
         raise BrowserUnavailable(
             "Playwright is not installed. In Terminal:\n"
-            "  python3 -m venv ~/.venvs/reddit-archive\n"
-            "  source ~/.venvs/reddit-archive/bin/activate\n"
+            "  python3 -m venv .venvs\n"
+            "  source .venvs/bin/activate\n"
             "  python -m pip install playwright\n"
             "  python -m playwright install firefox"
         ) from error
@@ -7786,7 +7787,7 @@ def build_parser():
         type=Path,
         help="optional alternative: path to a Reddit export ZIP or folder containing saved CSVs (useful for large save lists >1,000 items)",
     )
-    parser.add_argument("--out", type=Path, default=Path.home() / "Downloads" / "Reddit Archive")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR, help="archive root directory (default: directory containing reddit_archive.py)")
     parser.add_argument("--browse", action="store_true", help="open each remaining thread in a visible Firefox window (scrapes /saved/ first on a brand-new archive)")
     parser.add_argument("--scrape-saved", action="store_true", help="scrape your full Reddit /saved/ page in Firefox and record saved posts/comments in inventory.json")
     parser.add_argument("--check-saved", action="store_true", help="incrementally check your Reddit /saved/ tab in Firefox for new saves and add them to inventory.json")

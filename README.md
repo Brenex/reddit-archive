@@ -6,7 +6,10 @@ Offline, local-first archive of your saved Reddit posts and comments (plus your 
 
 ## Requirements & Setup
 
-- **Python 3** (a virtual environment is present at `.venvs/`)
+- **Python 3** (create a local virtual environment at `.venvs/` if not already present):
+  ```bash
+  python3 -m venv .venvs
+  ```
 - **Playwright + Firefox** (required only for `--scrape-saved`, `--check-saved`, `--browse`, and `--unsave` without `--dry-run`):
   ```bash
   .venvs/bin/python -m pip install playwright
@@ -18,7 +21,7 @@ Offline, local-first archive of your saved Reddit posts and comments (plus your 
 
 ## Archive Layout
 
-By default, files are written under `~/Downloads/Reddit Archive` (override with `--out`):
+By default, files are written alongside `reddit_archive.py` in the project directory (override with `--out`):
 
 | Path | Purpose |
 | --- | --- |
@@ -43,7 +46,7 @@ By default, files are written under `~/Downloads/Reddit Archive` (override with 
 | Flag | Default | Description |
 | --- | --- | --- |
 | `export` *(positional, optional)* | `None` | Alternative checklist source: path to a Reddit export `.zip` or folder containing `saved_posts.csv` and `saved_comments.csv` (and optional `posts.csv` / `comments.csv`). Useful for large saved lists (>1,000 items, where Reddit's web `/saved/` feed caps out) or offline/own-writing imports. |
-| `--out <dir>` | `~/Downloads/Reddit Archive` | Archive root directory. |
+| `--out <dir>` | Directory containing `reddit_archive.py` | Archive root directory. |
 | `--profile <dir>` | `<out>/firefox-profile` | Persistent Firefox profile directory. |
 
 ### Action Modes
@@ -134,7 +137,7 @@ When multiple flags are passed to `reddit_archive.py`, stages execute in this or
 
 **4. Alternative method for large save lists (>1,000 items) or own writing via Reddit export ZIP:**
 ```bash
-.venvs/bin/python reddit_archive.py ~/Downloads/reddit-export.zip
+.venvs/bin/python reddit_archive.py /path/to/reddit-export.zip
 ```
 
 **5. Recover deleted/removed posts, then backfill missing images (no Firefox):**
